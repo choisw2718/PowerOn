@@ -63,13 +63,23 @@ class RoboClaw:
         self.counts()
 
     def verify_configuration(self):
-        if self.timeout_tenths() != self.WATCHDOG_TENTHS:
+        timeout = self.timeout_tenths()
+        if timeout != self.WATCHDOG_TENTHS:
             raise OSError("set and verify the RoboClaw communication timeout at 0.5 s")
         settings, = struct.unpack(">H", self._read(99, 2))
         if settings & 0x0003 != 0x0003:
             raise OSError("RoboClaw must be in Packet Serial mode")
-        if any(mode & 1 for mode in self._read(91, 2)):
+        modes = self._read(91, 2)
+        if any(mode & 1 for mode in modes):
             raise OSError("RoboClaw needs quadrature encoder mode on both channels")
+        return {"serial_timeout_ms": 100 * timeout, "packet_serial": True, "encoder_modes": list(modes)}
+
+    def probe(self):
+        if any(struct.unpack(">hh", self._read(48, 4))):
+            raise OSError("RoboClaw reports active output; isolate the drive before probing")
+        result = self.verify_configuration()
+        voltage, = struct.unpack(">H", self._read(24, 2))
+        return dict(result, bus_v=voltage / 10, counts=self.counts(), output_pwm=(0, 0))
 
     def counts(self):
         return struct.unpack(">II", self._read(78, 8))
@@ -107,19 +117,18 @@ class Dynamixel:
         self.port = sdk.PortHandler(config.port)
         self.packet = sdk.PacketHandler(2.0)
         self.success = sdk.COMM_SUCCESS
-        if not self.port.openPort():
-            raise OSError("could not open the Dynamixel port")
         try:
+            # PortHandler.setBaudRate opens the SDK port at the requested rate.
             if not self.port.setBaudRate(config.baud):
                 raise OSError("could not set the Dynamixel baud rate")
+            self.port.ser.write_timeout = 0.045
             model, status, error = self.packet.ping(self.port, config.device_id)
             self._check(status, error)
             if model != self.MODEL:
                 raise OSError(f"expected XM430-W210 model {self.MODEL}, received {model}")
-            if self._read(1, self.TORQUE):
-                self.release()
         except BaseException:
-            self.port.closePort()
+            if self.port.is_open:
+                self.port.closePort()
             raise
 
     def _check(self, status, error):
@@ -143,18 +152,35 @@ class Dynamixel:
             raise OSError("Dynamixel position is outside the single-turn range")
         return tick
 
-    def activate(self):
+    def ensure_released(self):
+        if self._read(1, self.TORQUE):
+            self.release()
+
+    def verify_configuration(self):
         if self._read(1, self.OPERATING_MODE) != 3 or self._read(1, self.RETURN_LEVEL) != 2:
             raise OSError("Dynamixel needs Position Control Mode 3 and Status Return Level 2")
         if self._read(1, self.TORQUE) != 0 or self._read(1, self.HARDWARE_ERROR):
             raise OSError("Dynamixel must start with torque off and no hardware error")
-        low = min(self.config.left_tick, self.config.right_tick)
-        high = max(self.config.left_tick, self.config.right_tick)
-        if self._read(4, self.MIN_POSITION) > low or self._read(4, self.MAX_POSITION) < high:
-            raise OSError("Dynamixel position limits do not cover the measured interval")
+        minimum, maximum = self._read(4, self.MIN_POSITION), self._read(4, self.MAX_POSITION)
         tick = self.position()
-        if not low <= tick <= high:
-            raise OSError("place the front beam within its measured interval before arming")
+        if self.config.center_tick is not None:
+            low = min(self.config.left_tick, self.config.right_tick)
+            high = max(self.config.left_tick, self.config.right_tick)
+            if not minimum <= low < high <= maximum:
+                raise OSError("Dynamixel position limits do not cover the measured interval")
+            if not low <= tick <= high:
+                raise OSError("place the front beam within its measured interval before arming")
+        return minimum, maximum, tick
+
+    def probe(self):
+        minimum, maximum, tick = self.verify_configuration()
+        return {"model_number": self.MODEL, "id": self.config.device_id, "baud": self.config.baud,
+                "torque_enabled": False, "position_ticks": tick, "device_limits_ticks": (minimum, maximum)}
+
+    def activate(self):
+        if self.config.center_tick is None:
+            raise OSError("steering calibration is required before arming")
+        _, _, tick = self.verify_configuration()
         try:
             self._write(1, self.WATCHDOG, 0)
             self.move(tick)

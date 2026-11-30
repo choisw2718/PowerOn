@@ -106,12 +106,11 @@ class Autonomy:
         self.worker.start()
 
     def lidar_rotations(self, stop):
-        from lidar.acquisition.serial_scan import LidarPort, scan_chunks
+        from lidar.acquisition.serial_scan import scan_chunks
         from lidar.autopilot.runner import live_rotations
 
         reader_stop = threading.Event()
-        port = LidarPort(self.control.config.lidar.port)
-        yield from live_rotations(scan_chunks(port.resolve(), reader_stop), True,
+        yield from live_rotations(scan_chunks(self.control.config.lidar.port, reader_stop), True,
                                   stop=stop, reader_stop=reader_stop)
 
     def _run(self, owner):

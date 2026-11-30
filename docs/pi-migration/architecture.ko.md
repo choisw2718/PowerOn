@@ -44,6 +44,12 @@ RoboClaw 2x7A는 새 후륜 드라이버의 설계 기준이다. 기존 L298N은
 3. 정지 입력과 모터 전원 차단을 확인한 뒤, 후륜을 띄운 상태에서 엔코더 손회전·부호, 모터 방향, RoboClaw 속도 루프 및 USB 만료를 확인한다. 설정값 읽기만으로 물리 만료 시험을 대체하지 않는다.
 4. 적재 상태에서 차를 직진으로 밀고 좌우 원시 카운트, 이동 거리, 후륜 윤거와 축간거리를 기록한다. 이후 저속에서 정지거리·조향 끝 위치·LiDAR 가시성을 확인한다.
 
+| 작업 기록 | 현장에서 남길 값 |
+| --- | --- |
+| 후륜 두 채널 | 모터 모델과 정격, 각 커넥터의 Vcc/GND/A/B, 공급 전압과 전류 제한, 전진 카운트 부호 |
+| 앞빔 조향 | 어댑터와 허브 모델, 실제 모터 ID와 baud, 직진·좌끝·우끝 틱 및 각 끝의 바퀴 각도 |
+| 통신과 차단 | Pi의 장치 경로, `--probe` 결과, 후륜 출력이 꺼진 때와 바퀴가 멈춘 때, USB·Wi-Fi·전원 차단 시험 조건 |
+
 ## 4. 소프트웨어 분리와 인수 조건
 
 - Pi 배포 프로그램은 보정 전 장치 조회, 명시적 활성화, 좌우 독립 목표속도, 조향 범위, 고장 정지, LiDAR 및 선택형 IR, 로컬 기록을 제공한다. 속도 변환 기준은 좌우 실측 m/count다. 임의의 기본 보정값으로 실차 출력이 켜지지 않아야 한다.
@@ -57,3 +63,4 @@ RoboClaw 2x7A는 새 후륜 드라이버의 설계 기준이다. 기존 L298N은
 - [Raspberry Pi 4 제품 사양](https://www.raspberrypi.com/products/raspberry-pi-4-model-b/specifications/) · [ROBOTIS XM430-W210](https://emanual.robotis.com/docs/en/dxl/x/xm430-w210/) · [ROBOTIS U2D2](https://emanual.robotis.com/docs/en/parts/interface/u2d2/)
 - [Basicmicro 2x7A 데이터시트](https://downloads.basicmicro.com/docs/roboclaw_datasheet_2x7A.pdf) · [Packet Serial 명령 설명서](https://downloads.basicmicro.com/docs/roboclaw_user_manual.pdf) · [Basicmicro 배선·전원 조건](https://resources.basicmicro.com/manual/roboclaw/operational-requirements/) · [Basicmicro USB 제어](https://resources.basicmicro.com/manual/roboclaw/usb-control/)
 - [TI ADS1115](https://www.ti.com/product/ADS1115) · [SHARP GP2Y0A21YK0F](https://global.sharp/products/device/lineup/data/pdf/datasheet/gp2y0a21yk_e.pdf)
+- [SLAMTEC RPLIDAR 통신 명세](https://bucket.download.slamtec.com/f010c72be308cdc618e91746d643278185ed02b2/LR001_SLAMTEC_rplidar_protocol_v2.2_en.pdf)

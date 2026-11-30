@@ -34,7 +34,13 @@ python -m vehicle.remote stop
 2. `python3 -m venv .venv`와 `.venv/bin/pip install -r vehicle/pi/requirements.txt`로 Pi 전용 장치 라이브러리를 준비합니다. `venv` 모듈이 없으면 `python3-venv` 패키지를 설치합니다.
 3. 모터 정격과 회생 대응을 확인한 뒤 하드웨어 도면에 따라 배선합니다. `ls -l /dev/serial/by-id/`에서 장치별 경로를 확인합니다. 일련번호로 구분되지 않는 장치는 물리 USB 포트를 고정하고 `/dev/serial/by-path/`로 구분합니다.
 4. 예제 TOML을 시스템 설정 위치에 복사하고 실제 포트를 설정합니다. `commissioned=false` 상태로 시작합니다.
-5. `POWERON_PI_TOKEN`을 설정하고 `.venv/bin/python -m vehicle.pi --hardware --config /etc/poweron/vehicle.toml`을 실행합니다.
+5. 모터 입력선을 분리하고 조향 토크와 기존 서비스를 끈 상태에서 통신을 확인합니다. RoboClaw는 USB 통신에 필요한 보드 전원을 공급하고 차륜 모터선만 분리합니다.
+
+```sh
+.venv/bin/python -m vehicle.pi --probe --config /etc/poweron/vehicle.toml
+```
+
+`--probe`는 후륜 드라이버의 전압·카운트·통신 만료 설정, 다이나믹셀의 현재 틱·장치 위치 한계, LiDAR의 펌웨어 정보와 선택형 IR 전압을 조회합니다. `communications_ok`는 조회 결과이며 실제 선 배열과 단절 후 정지는 아래 현장 시험에서 확인합니다. 조회 후 `POWERON_PI_TOKEN`을 설정하고 `.venv/bin/python -m vehicle.pi --hardware --config /etc/poweron/vehicle.toml`로 서비스를 시작합니다.
 
 상주 서비스는 저장소와 가상환경을 `/opt/poweron`에 두고, 시스템 사용자 `poweron`이 `/etc/poweron/vehicle.toml`을 읽을 수 있게 설정합니다. `/etc/poweron/service.env`는 root 소유 권한 0600으로 두고 `POWERON_PI_TOKEN=토큰값`을 넣습니다. 예제 unit은 loopback 포트 8766에서 수신하고 `/var/lib/poweron`에 기록합니다.
 

@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 from dataclasses import asdict
+import json
 import os
 from pathlib import Path
 import signal
@@ -17,6 +18,7 @@ from .controller import VehicleController
 from .devices import Dynamixel, RoboClaw
 from .ir import Ads1115, IrMonitor
 from .mock import MockRear, MockSteering, demo_config
+from .probe import probe_devices
 from .service import make_server
 
 
@@ -37,23 +39,31 @@ def main():
     runtime = parser.add_mutually_exclusive_group(required=True)
     runtime.add_argument("--mock", action="store_true")
     runtime.add_argument("--hardware", action="store_true")
-    parser.add_argument("--config", help="measured vehicle TOML, required for --hardware")
+    runtime.add_argument("--probe", action="store_true", help="query configured devices without drive commands")
+    parser.add_argument("--config", help="vehicle TOML, required for --hardware and --probe")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--data-dir", type=Path, help="write the session and raw sensor data here")
     args = parser.parse_args()
-    if args.hardware and not args.config:
-        parser.error("--hardware requires --config")
-    token = os.environ.get("POWERON_PI_TOKEN", "")
-    if len(token) < 24 or not token.isascii() or not token.isalnum():
-        parser.error("set POWERON_PI_TOKEN to a random ASCII alphanumeric secret of 24+ characters")
-    config = demo_config() if args.mock else load(args.config)
+    if not args.mock and not args.config:
+        parser.error("--hardware and --probe require --config")
+    try:
+        config = demo_config() if args.mock else load(args.config)
+    except (OSError, ValueError, TypeError) as error:
+        parser.error(str(error))
     backend = "mock" if args.mock else "hardware"
     if args.hardware and not all((config.rear.port, config.steering.port)):
         parser.error("configure the distinct rear and steering USB paths first")
-    if args.hardware:
+    if not args.mock:
         paths = [Path(port).resolve() for port in (config.rear.port, config.steering.port, config.lidar.port) if port]
         if len(set(paths)) != len(paths):
             parser.error("rear, steering and LiDAR paths must resolve to separate devices")
+    if args.probe:
+        report = probe_devices(config)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report["communications_ok"] else 1
+    token = os.environ.get("POWERON_PI_TOKEN", "")
+    if len(token) < 24 or not token.isascii() or not token.isalnum():
+        parser.error("set POWERON_PI_TOKEN to a random ASCII alphanumeric secret of 24+ characters")
     with ExitStack() as cleanup:
         if args.data_dir is not None:
             cleanup.enter_context(drive_data.session(args, "pi-runtime", dict(asdict(config), backend=backend)))
@@ -62,6 +72,8 @@ def main():
         rear.stop()
         steering = MockSteering(config.steering.center_tick) if args.mock else Dynamixel(config.steering)
         cleanup.callback(steering.close)
+        if args.hardware:
+            steering.ensure_released()
         controller = VehicleController(config, rear, steering, event=drive_data.event)
         ir = IrMonitor(Ads1115(), config.ir) if args.hardware and config.ir_enabled else None
         if ir is not None:
@@ -93,4 +105,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

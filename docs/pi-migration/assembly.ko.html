@@ -90,7 +90,7 @@
 python -m vehicle status</code></pre>
   <h3>조립 후 확인</h3>
   <ol>
-    <li>장치별 안정된 USB 이름과 통신값을 설정하고 <code>commissioned=false</code>에서 카운트와 조향 틱을 읽습니다.</li>
+    <li>USB 장치 경로를 설정합니다. 후륜 모터선이 분리되고 조향 토크가 꺼진 상태에서 Pi의 <code>--probe --config /etc/poweron/vehicle.toml</code>로 카운트, 조향 틱과 LiDAR 정보를 확인합니다.</li>
     <li>직진으로 민 거리와 양쪽 카운트 변화로 좌우 m/count를 계산합니다. 앞빔 위치 한계, 후륜 윤거와 축간거리를 기록합니다.</li>
     <li>차량을 띄워 정지 명령, Wi-Fi 끊김, USB 단절, Pi 프로세스 종료 및 물리 차단을 각각 확인합니다.</li>
     <li>라이다 장착 후 차체 외곽, 정지거리와 조향·구동 지연을 측정하고 저속부터 검증합니다.</li>
