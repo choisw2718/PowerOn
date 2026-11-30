@@ -77,16 +77,21 @@ class IrMonitor:
 
 
 class IrPath:
-    def __init__(self, config, steer_limit):
-        self.lib = C.CDLL(config.library)
-        self.lib.poweron_ir_new.argtypes = [C.c_float] * 5
-        self.lib.poweron_ir_new.restype = C.c_void_p
-        self.lib.poweron_ir_free.argtypes = [C.c_void_p]
-        self.lib.poweron_ir_free.restype = None
-        self.lib.poweron_ir_update.argtypes = [C.c_void_p, C.c_uint32, C.c_float, C.c_float, C.c_float,
-                                               C.POINTER(C.c_float), C.POINTER(C.c_float),
-                                               C.POINTER(C.c_bool), C.POINTER(C.c_char_p)]
-        self.lib.poweron_ir_update.restype = C.c_char_p
+    @staticmethod
+    def load_library(path):
+        library = C.CDLL(path)
+        library.poweron_ir_new.argtypes = [C.c_float] * 5
+        library.poweron_ir_new.restype = C.c_void_p
+        library.poweron_ir_free.argtypes = [C.c_void_p]
+        library.poweron_ir_free.restype = None
+        library.poweron_ir_update.argtypes = [C.c_void_p, C.c_uint32, C.c_float, C.c_float, C.c_float,
+                                              C.POINTER(C.c_float), C.POINTER(C.c_float),
+                                              C.POINTER(C.c_bool), C.POINTER(C.c_char_p)]
+        library.poweron_ir_update.restype = C.c_char_p
+        return library
+
+    def __init__(self, config, steer_limit, library=None):
+        self.lib = library if library is not None else self.load_library(config.library)
         self.handle = self.lib.poweron_ir_new(config.corridor_mm, config.left_offset_mm, config.right_offset_mm,
                                                config.stop_front_mm, steer_limit)
         if not self.handle:

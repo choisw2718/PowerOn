@@ -88,7 +88,7 @@ def main():
         signal.signal(signal.SIGTERM, terminate)
         signal.signal(signal.SIGINT, terminate)
         with make_server(args.port, token, controller, backend=backend,
-                         autonomy=autonomy.start, telemetry=ir.status if ir is not None else dict) as server:
+                         autonomy=autonomy, telemetry=ir.status if ir is not None else dict) as server:
             worker = threading.Thread(target=run_loop, args=(controller, finished), daemon=True)
             worker.start()
             server.timeout = 0.1

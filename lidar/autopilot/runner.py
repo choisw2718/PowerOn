@@ -332,7 +332,8 @@ def stop_and_capture(nano, progress, reason):
 
 def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
         progress=None, deadline=math.inf, range_offset_mm=0.0, scan_timing=False,
-        poses=None, stationary_preview=False, provisional=False, clock=None, record_event=None, verbose=True):
+        poses=None, stationary_preview=False, provisional=False, clock=None, record_event=None, verbose=True,
+        startup_pose_wait_s=0.0):
     clock = time.monotonic if clock is None else clock
     record_event = drive_data.event if record_event is None else record_event
     if seconds:
@@ -349,6 +350,7 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
     corridor = CorridorMemory()
     continuity = TrackContinuity()
     motion_bound = CommandMotionBound(speed_config)
+    startup_pose_deadline = None
     for frame in rotations:
         if clock() >= deadline:
             return
@@ -381,6 +383,14 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
                     frame, config, speed_config, plan_age, range_offset_mm)
                 motion_mode, pose_missing = "unavailable", True
             elif nano is not None:
+                if poses is not None and not armed and startup_pose_wait_s > 0:
+                    now = clock()
+                    if startup_pose_deadline is None:
+                        startup_pose_deadline = now + startup_pose_wait_s
+                    if now < startup_pose_deadline:
+                        continuity.start_scans = 0
+                        record_event("startup_pose_hold", scan_end=frame.end, reason=str(error))
+                        continue
                 raise AutonomyStopped(f"Stopped: motion unavailable: {error}") from error
             else:
                 corridor = CorridorMemory()

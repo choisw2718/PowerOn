@@ -100,6 +100,10 @@ class VehicleController:
             self._expire(self.clock())
             return self.owner is not None and owner == self.owner
 
+    def autonomy_confirmed(self, owner):
+        with self.lock:
+            return self.owns(owner) and self.sequence >= 0
+
     def heartbeat(self, owner, sequence):
         with self.lock:
             self._require_owner(owner)
@@ -127,6 +131,8 @@ class VehicleController:
             self._require_owner(owner)
             if self.mode not in ("lidar", "ir"):
                 raise RuntimeError("autonomous commands require an autonomous lease")
+            if self.sequence < 0:
+                raise RuntimeError("autonomous movement requires the first operator heartbeat")
             check_number("autonomous speed", speed, 0, self.config.max_center_mps)
             if type(lease_ms) is not int or not 1 <= lease_ms <= MAX_SCAN_LEASE_MS:
                 raise ValueError("invalid sensor lease in milliseconds")

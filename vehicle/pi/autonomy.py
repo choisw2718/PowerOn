@@ -46,6 +46,13 @@ class LeaseStop:
     def is_set(self):
         return self.shutdown.is_set() or not self.control.owns(self.owner)
 
+    def wait_for_operator(self):
+        while not self.is_set():
+            if self.control.autonomy_confirmed(self.owner):
+                return True
+            self.shutdown.wait(0.01)
+        return False
+
 
 class PlannerOutput:
     """Adapt the existing planning loop's drive callbacks without a network hop."""
@@ -95,12 +102,27 @@ class Autonomy:
         self.shutdown = threading.Event()
         self.worker = None
         self.ir = ir_monitor
+        self.ir_library = None
+        self.ir_library_error = None
+        if self.ir is not None and self.control.config.ir.ready:
+            try:
+                # Native library loading can stall the Python threads. Do it before accepting any leases.
+                self.ir_library = IrPath.load_library(self.control.config.ir.library)
+            except (OSError, AttributeError) as error:
+                self.ir_library_error = str(error)
+
+    def busy(self):
+        return self.worker is not None and self.worker.is_alive()
+
+    def check_start(self, mode):
+        if mode == "ir" and self.ir_library is None:
+            if self.ir_library_error:
+                raise RuntimeError(f"IR library failed to load: {self.ir_library_error}")
+            raise RuntimeError("IR autonomy needs ADS1115, measured curves, geometry and the IR library")
+        if self.busy():
+            raise RuntimeError("previous sensing session is still closing")
 
     def start(self, mode, owner):
-        if mode == "ir" and (self.ir is None or not self.control.config.ir.ready):
-            raise RuntimeError("IR autonomy needs ADS1115, measured curves, geometry and the IR library")
-        if self.worker is not None and self.worker.is_alive():
-            raise RuntimeError("previous sensing session is still closing")
         target = self._run if mode == "lidar" else self._run_ir
         self.worker = threading.Thread(target=target, args=(owner,), name=f"pi-{mode}-auto", daemon=True)
         self.worker.start()
@@ -119,12 +141,14 @@ class Autonomy:
         stop = LeaseStop(self.control, owner, self.shutdown)
         reason = "LiDAR run ended"
         try:
+            if not stop.wait_for_operator():
+                return
             track, speed = settings(self.control.config)
             with closing(self.source(stop)) as frames:
                 run(frames, track, PlannerOutput(self.control, owner), speed_config=speed,
                     progress=DriveProgress(), poses=LivePoses(self.control),
                     range_offset_mm=self.control.config.lidar.offset_mm,
-                    clock=self.control.clock, record_event=self.sink, verbose=False)
+                    clock=self.control.clock, record_event=self.sink, verbose=False, startup_pose_wait_s=0.6)
         except Exception as error:
             reason = f"LiDAR stopped: {error}"
         finally:
@@ -136,12 +160,18 @@ class Autonomy:
         config = self.control.config
         reason = "IR run ended"
         try:
-            with closing(IrPath(config.ir, min(config.steering.limits_deg))) as path:
+            if not stop.wait_for_operator():
+                return
+            with closing(IrPath(config.ir, min(config.steering.limits_deg), self.ir_library)) as path:
                 previous = None
+                startup_deadline = time.monotonic() + 0.30
                 while not stop.is_set():
                     reading = self.ir.latest
                     now = time.monotonic()
                     if reading is None or now - reading[0] >= 0.18:
+                        if previous is None and now < startup_deadline:
+                            self.shutdown.wait(0.015)
+                            continue
                         raise OSError("IR sampling unavailable")
                     stamp, _, distances = reading
                     if stamp != previous:
@@ -149,6 +179,8 @@ class Autonomy:
                         duty, steer, turning, state, fault = path.update(stamp, distances)
                         if fault is not None:
                             raise RuntimeError(fault)
+                        left, right = config.steering.limits_deg
+                        steer = min(left, max(-right, steer))
                         measured = self.control.status()["sample"]
                         if measured is None:
                             raise OSError("steering feedback unavailable")

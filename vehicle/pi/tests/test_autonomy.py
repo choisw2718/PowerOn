@@ -29,6 +29,7 @@ class AutonomousDriveTest(unittest.TestCase):
         control = VehicleController(replace(demo_config(), lidar=lidar), rear, steering,
                                     clock=lambda: clock[0], event=lambda kind, **data: events.append((kind, data)))
         owner = control.claim("lidar")
+        control.heartbeat(owner, 0)
         control.step()
 
         def frames(stop):
@@ -39,7 +40,8 @@ class AutonomousDriveTest(unittest.TestCase):
                     clock[0] = start + (step + 1) * 0.04
                     sequence += 1
                     control.heartbeat(owner, sequence)
-                    control.step()
+                    if (frame, step) != (0, 3):
+                        control.step()
                 self.assertFalse(stop.is_set())
                 x, y, yaw = control.status()["pose"]
                 yield Rotation(start, clock[0], list(ray_scan(walls, x, y + scenario.start_y, yaw, 0.066)))
@@ -59,6 +61,7 @@ class AutonomousDriveTest(unittest.TestCase):
         autonomy._run(owner)
         reasons = [data["reason"] for event, data in events if event == "autonomy_end"]
         self.assertTrue(any(left > 0 and right < 0 for left, right in commands), (commands, events))
+        self.assertTrue(any(kind == "startup_pose_hold" for kind, _ in events))
         self.assertEqual(rear.qpps, (0, 0))
         self.assertFalse(steering.active)
         self.assertEqual(control.status()["stop_reason"], "drive command expired")

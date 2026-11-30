@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager, suppress
 import json
+import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -17,7 +18,8 @@ class VehicleClient:
             "Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
         })
         try:
-            with urlopen(request, timeout=0.32) as response:
+            # Claim may perform several bounded serial checks before the lease starts.
+            with urlopen(request, timeout=1.0 if path == "/claim" else 0.32) as response:
                 return json.load(response)
         except HTTPError as error:
             with error:
@@ -33,6 +35,13 @@ class VehicleClient:
 
     @contextmanager
     def lease(self, mode):
+        if mode in ("lidar", "ir"):
+            deadline = time.monotonic() + 1.2
+            while True:
+                state = self.status()
+                if state["mode"] is not None or not state.get("autonomy_busy") or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.04)
         lease = self.request("/claim", {"mode": mode})["lease"]
         command = LeaseClient(self, lease)
         try:

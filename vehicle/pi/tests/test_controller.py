@@ -34,6 +34,9 @@ class TestController(unittest.TestCase):
         config = replace(demo_config(), ir_enabled=True)
         self.controller = VehicleController(config, self.rear, self.steer, clock=lambda: self.now)
         owner = self.controller.claim("ir")
+        with self.assertRaisesRegex(RuntimeError, "first operator heartbeat"):
+            self.controller.autonomy_drive(owner, .08, 0, 100)
+        self.controller.heartbeat(owner, 0)
         self.controller.autonomy_drive(owner, .08, 0, 100)
         self.controller.step()
         self.now = .06

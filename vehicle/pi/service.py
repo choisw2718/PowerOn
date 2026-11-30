@@ -45,6 +45,7 @@ class ControlHandler(BaseHTTPRequestHandler):
         result = self.server.controller.status()
         result.update(self.server.telemetry())
         result["backend"] = self.server.backend
+        result["autonomy_busy"] = self.server.autonomy is not None and self.server.autonomy.busy()
         self._reply(HTTPStatus.OK, result)
 
     def do_POST(self):
@@ -79,12 +80,14 @@ class ControlHandler(BaseHTTPRequestHandler):
     def _dispatch(self, control, data):
         if self.path == "/v1/claim":
             mode = data["mode"]
-            if mode != "manual" and self.server.autonomy is None:
-                raise RuntimeError("autonomous sensor worker unavailable")
+            if mode in ("lidar", "ir"):
+                if self.server.autonomy is None:
+                    raise RuntimeError("autonomous sensor worker unavailable")
+                self.server.autonomy.check_start(mode)
             owner = control.claim(mode)
             if mode != "manual":
                 try:
-                    self.server.autonomy(mode, owner)
+                    self.server.autonomy.start(mode, owner)
                 except BaseException:
                     control.stop("autonomous startup failed", owner=owner)
                     raise
