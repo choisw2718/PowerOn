@@ -1,0 +1,23 @@
+[Unit]
+Description=PowerOn Raspberry Pi vehicle controller
+After=network.target
+
+[Service]
+Type=simple
+User=poweron
+SupplementaryGroups=dialout
+WorkingDirectory=/opt/poweron
+EnvironmentFile=/etc/poweron/service.env
+ExecStart=/opt/poweron/.venv/bin/python -m vehicle.pi --hardware --config /etc/poweron/vehicle.toml --data-dir /var/lib/poweron
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=poweron
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

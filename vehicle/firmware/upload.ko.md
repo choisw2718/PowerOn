@@ -37,7 +37,7 @@ arduino-cli compile --fqbn arduino:samd:nano_33_iot vehicle/firmware/PowerOnNano
 
 ## 별도 USB 전원에서 Wi-Fi 접속
 
-Wi-Fi가 켜진 빌드를 USB로 업로드한 후, PC 쪽 USB 케이블을 분리해 5 V USB 보조배터리나 충전기에 연결합니다. Nano는 전원이 들어오면 `wifi_secrets.h`에 설정된 네트워크에 접속합니다. PC도 같은 로컬 네트워크에 연결하고 저장소 루트에서 `python -m vehicle --encoder-test`로 조회합니다. 자동 검색이 실패하면 `--host <Nano IP>`를 붙입니다. 2026-11-23 PC USB 전원과 보조배터리 전원에서 모두 Nano의 주소는 `192.168.50.222`였습니다.
+Wi-Fi가 켜진 빌드를 USB로 업로드한 후, PC 쪽 USB 케이블을 분리해 5 V USB 보조배터리나 충전기에 연결합니다. Nano는 전원이 들어오면 `wifi_secrets.h`에 설정된 네트워크에 접속합니다. PC도 같은 로컬 네트워크에 연결하고 저장소 루트에서 `python -m vehicle.nano --encoder-test`로 조회합니다. 자동 검색이 실패하면 `--host <Nano IP>`를 붙입니다. 2026-11-23 PC USB 전원과 보조배터리 전원에서 모두 Nano의 주소는 `192.168.50.222`였습니다.
 
 [현재 차량 배선](wiring.ko.md) · [수동 조종](../manual_control/guide.ko.md)
 

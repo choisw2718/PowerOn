@@ -13,7 +13,7 @@ RPLIDAR A1을 사용하는 차량은 [라이다 벽 추종 자율주행 안내](
 - [SharpIr.h](../firmware/PowerOnNano/src/ir_sensors/SharpIr.h): GP2Y0A21YK0F의 임시 비선형 변환 표와 센서 상태 구분.
 - [AutonomousSteering.h](../firmware/PowerOnNano/src/ir_wall_following/AutonomousSteering.h): 소수 각도 목표를 20ms마다 부드럽게 따라가는 자율 조향 출력.
 - [IrAutonomy.cpp](../firmware/PowerOnNano/src/ir_wall_following/IrAutonomy.cpp)는 상태 머신을 후륜 L298N PWM 및 앞바퀴 애커만 조향에 연결합니다. 제어 주기는 명목 20ms이며 거리 기반 PD와 방향 확인은 새 표본에 맞춰 갱신합니다.
-- `python -m vehicle`: 기존 수동 조종, 자율주행 시작/상태 명령, CSV 가상 입력 미리보기.
+- `python -m vehicle.nano`: 기존 수동 조종, 자율주행 시작/상태 명령, CSV 가상 입력 미리보기.
 - `vehicle/ir_wall_following/examples/ir_wall_follow_preview.csv`: 직선, 좌우 지름길 입구, 좌·우회전, 앞쪽 장애물 정지의 가상 거리 예제. 차량 운동을 계산한 시뮬레이션이나 실측 로그는 아닙니다.
 
 ## 기본 알고리즘
@@ -73,7 +73,7 @@ python tests/run_all.py
 현재 스케치가 업로드된 보드에서 다음을 실행하면 CSV 데이터를 20Hz로 보내 Nano의 계산 목표를 확인할 수 있습니다. 실제 보드에서의 이 CSV 재생 시험은 아직 수행하지 않았습니다.
 
 ```powershell
-python -m vehicle --preview-csv vehicle/ir_wall_following/examples/ir_wall_follow_preview.csv
+python -m vehicle.nano --preview-csv vehicle/ir_wall_following/examples/ir_wall_follow_preview.csv
 ```
 
 자동 검색이 되지 않으면 `--host <현재 Nano IP>`를 추가합니다. 프로그램은 `STOP`, 가상 `RANGES`, `AUTO TEST`, `AUTO STATUS`를 보내며 실제 주행 시작 명령은 보내지 않습니다. `AUTO TEST`는 계산만 하고 모터·서보에 목표를 적용하지 않습니다. **기존 펌웨어 동작인 접속 시 및 종료 `IDLE`의 서보 중앙 명령은 그대로 적용됩니다.** 모터 전원을 분리한 상태에서 확인합니다. Ctrl+C로 중단할 수 있습니다.
@@ -91,7 +91,7 @@ TCP 명령은 아래와 같습니다. `RANGES`를 먼저 보낸 후 유효기간
 
 `wall_ref=1/2/3`은 왼쪽/오른쪽/양쪽 벽입니다. `duty_target`과 `steer_target`은 계산 결과이며 `steer_smoothed`는 보간한 명령입니다. 실제 모터·서보 명령은 기존 `STATUS`의 `duty_cmd`, `enabled`, `steer_center`와 구분합니다. 회전 중 `error_mm`는 마지막 직선 제어 때의 값입니다. `turns`는 회전 종료 판정 횟수이며 위치·바퀴수·완주 판정이 아닙니다.
 
-기존 조종기의 **`1`(또는 G)**은 `AUTO START`, **`0` 또는 `-`**는 `IDLE`을 보내 자율주행을 취소하고 모터 정지·조향 중앙 후 수동으로 복귀합니다. 전환 시 Python의 수동 속도·조향 기억값도 0으로 초기화합니다. `B`는 `AUTO STATUS`입니다. 수동 구동/조향 명령은 자율주행을 취소하고 제어권을 가져옵니다. TCP·Wi-Fi 연결 해제도 자율주행을 취소하고 정지합니다. 수동 모드의 기존 마지막 명령 유지 동작은 그대로입니다. 이 키들은 일반 `python -m vehicle` 실행에서 사용하며 `--sensors` 모니터는 조회 전용입니다. 실제 시작에는 기존 펌웨어 활성화 설정과 정상 센서 입력이 필요합니다.
+기존 조종기의 **`1`(또는 G)**은 `AUTO START`, **`0` 또는 `-`**는 `IDLE`을 보내 자율주행을 취소하고 모터 정지·조향 중앙 후 수동으로 복귀합니다. 전환 시 Python의 수동 속도·조향 기억값도 0으로 초기화합니다. `B`는 `AUTO STATUS`입니다. 수동 구동/조향 명령은 자율주행을 취소하고 제어권을 가져옵니다. TCP·Wi-Fi 연결 해제도 자율주행을 취소하고 정지합니다. 수동 모드의 기존 마지막 명령 유지 동작은 그대로입니다. 이 키들은 일반 `python -m vehicle.nano` 실행에서 사용하며 `--sensors` 모니터는 조회 전용입니다. 실제 시작에는 기존 펌웨어 활성화 설정과 정상 센서 입력이 필요합니다.
 
 ## 실제 센서를 연결할 때
 

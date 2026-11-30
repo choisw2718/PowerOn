@@ -1,10 +1,10 @@
 # 차량 Wi-Fi 수동 조종
 
-`python -m vehicle`은 접속한 Nano의 상태를 읽어 듀얼 후륜과 기존 중앙 후륜 조종을 자동으로 선택합니다. [엔코더 조회와 후륜 보정](../firmware/dual-rear.ko.md#설정과-시험-순서)
+`python -m vehicle.nano`은 접속한 Nano의 상태를 읽어 듀얼 후륜과 기존 중앙 후륜 조종을 자동으로 선택합니다. [엔코더 조회와 후륜 보정](../firmware/dual-rear.ko.md#설정과-시험-순서)
 
 ## 조종기 실행
 
-후륜 엔코더를 보정할 때는 같은 Wi-Fi에서 `python -m vehicle --calibrate-encoders`를 실행합니다. 양쪽 카운트는 자동으로 기록하고 실제로 민 거리만 입력합니다. [거리 보정과 저장](../../hardware/control-parameters.ko.md#후륜-보정)
+후륜 엔코더를 보정할 때는 같은 Wi-Fi에서 `python -m vehicle.nano --calibrate-encoders`를 실행합니다. 양쪽 카운트는 자동으로 기록하고 실제로 민 거리만 입력합니다. [거리 보정과 저장](../../hardware/control-parameters.ko.md#후륜-보정)
 
 1. Nano USB를 연결하고 PC를 **poweron** Wi-Fi에 연결합니다.
 2. 다른 조종기가 실행 중이면 그 창에서 `Q`로 종료합니다. 한 번에 한 조종기만 사용합니다.
@@ -14,13 +14,13 @@ PowerShell에서 직접 실행할 수도 있습니다.
 
 ```powershell
 Set-Location 'C:\Users\user\Arduino\Nano_33_IoT'
-py -3 -m vehicle
+py -3 -m vehicle.nano
 ```
 
 Windows 자동 검색은 기본 UDP 브로드캐스트와 각 IPv4 인터페이스의 서브넷 브로드캐스트를 함께 사용합니다. 자동 검색이 실패하면 현재 Nano의 IP로 직접 연결합니다. 아래 주소는 이전 시험 예시입니다.
 
 ```powershell
-py -3 -m vehicle --host 192.168.50.222
+py -3 -m vehicle.nano --host 192.168.50.222
 ```
 
 `Connected to Nano 33 IoT` 이후 펌웨어 모드에 맞는 키 안내가 표시됩니다. 접속과 정상 종료 시 Nano가 모터 정지와 서보 중앙 명령을 적용합니다.
@@ -63,7 +63,7 @@ py -3 -m vehicle --host 192.168.50.222
 
 먼저 모터 전원이 분리된 상태에서 `R`, `N`, `P`로 통신을 확인합니다. **키를 놓아도 모터 명령이 유지됩니다.** 정지는 `X` 또는 Space입니다. ±7 V는 측정 전압이 아닌 PWM 계산값입니다. 모터 전원/정격/배선 확인 후 바퀴를 띄운 짧은 시험이 필요합니다. Nano 리셋이나 USB 분리 중 정지는 소프트웨어로 보장되지 않으므로 모터 전원 차단 수단을 사용합니다.
 
-자율주행 기능이 있는 스케치에서 `X/Space/I`는 자율주행도 취소하며, 수동 구동·조향 키 역시 수동 제어로 전환합니다. 가상 입력 계산은 `python -m vehicle --preview-csv vehicle/ir_wall_following/examples/ir_wall_follow_preview.csv`로 실행합니다. `AUTO TEST`는 목표를 모터·서보에 적용하지 않지만 기존 접속/종료 시 서보 중앙 명령은 적용됩니다.
+자율주행 기능이 있는 스케치에서 `X/Space/I`는 자율주행도 취소하며, 수동 구동·조향 키 역시 수동 제어로 전환합니다. 가상 입력 계산은 `python -m vehicle.nano --preview-csv vehicle/ir_wall_following/examples/ir_wall_follow_preview.csv`로 실행합니다. `AUTO TEST`는 목표를 모터·서보에 적용하지 않지만 기존 접속/종료 시 서보 중앙 명령은 적용됩니다.
 
 `1`은 Nano의 IR 기반 `AUTO START`를 요청하고, `0`과 `-`는 `IDLE`을 보냅니다. 두 전환에서 수동 속도·조향 기억값을 0으로 초기화합니다. 이 조종기에서 IR 자율주행은 센서 장착·보정과 펌웨어 활성화가 필요합니다. `--sensors` 전용 모니터는 센서 조회에 사용합니다.
 
@@ -71,4 +71,4 @@ py -3 -m vehicle --host 192.168.50.222
 
 ## 앞바퀴 조향 선택
 
-`python -m vehicle`을 실행한 뒤 1(기존 서보 2개) 또는 2(중앙 다이나믹셀 앞빔)를 선택한다. `python -m vehicle --steering servo` 또는 `python -m vehicle --steering dynamixel`로 메뉴를 건너뛸 수 있다. 보정 전에는 다이나믹셀 선택 시 현재 위치를 출력하고 종료한다. 같은 연결에서 방식을 바꾸려면 종료 후 다시 실행한다. [배선과 보정](../../hardware/components/steering.ko.md)
+`python -m vehicle.nano`을 실행한 뒤 1(기존 서보 2개) 또는 2(중앙 다이나믹셀 앞빔)를 선택한다. `python -m vehicle.nano --steering servo` 또는 `python -m vehicle.nano --steering dynamixel`로 메뉴를 건너뛸 수 있다. 보정 전에는 다이나믹셀 선택 시 현재 위치를 출력하고 종료한다. 같은 연결에서 방식을 바꾸려면 종료 후 다시 실행한다. [배선과 보정](../../hardware/components/steering.ko.md)

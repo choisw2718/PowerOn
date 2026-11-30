@@ -1,5 +1,16 @@
 # PowerOn
 
+이 브랜치의 차량 제어는 Raspberry Pi 4B에서 실행합니다. 중앙 다이나믹셀 앞빔으로 조향하고 좌우 후륜 모터와 엔코더를 USB 모터 드라이버로 제어합니다. 로컬 PC는 별도 프로그램으로 접속합니다. [Pi 프로젝트 안내와 배선도](docs/pi-migration/README.ko.md)
+
+| 작업 | 명령 |
+| --- | --- |
+| 차량의 Pi에서 제어 서비스 실행 | `python -m vehicle.pi --hardware --config /etc/poweron/vehicle.toml` |
+| 로컬 PC에서 상태 확인 및 조종 | `python -m vehicle status` · `python -m vehicle` |
+| 장치 없이 통신 시험 | `python -m vehicle.pi --mock` |
+| 저장한 주행 분석 | `python -m vehicle.drive_data analyze <회차 폴더>` |
+
+## Nano 구성 참고
+
 Arduino Nano 33 IoT가 차량의 모터와 조향을 제어합니다. Windows에서 Wi-Fi로 차량을 조종하거나 라이다 화면을 확인하고, Raspberry Pi에서 라이다 벽 추종을 실행할 수 있습니다. 시뮬레이터와 벤치마크는 가상 트랙에서 동작합니다.
 
 ## 듀얼 후륜 구동
@@ -20,12 +31,12 @@ Windows에서는 [PowerShell 바로가기 모음](launchers/)에서 원하는 `.
 | 작업 | 명령 또는 파일 | 안내 |
 | --- | --- | --- |
 | Nano 펌웨어 | [PowerOnNano.ino](vehicle/firmware/PowerOnNano/PowerOnNano.ino) | [업로드](vehicle/firmware/upload.ko.md) · [배선과 조향 보정](vehicle/firmware/wiring.ko.md) |
-| 수동 조종 | `python -m vehicle` 또는 [control-car.cmd](vehicle/manual_control/control-car.cmd) | [듀얼·중앙 후륜 자동 인식과 조종 키](vehicle/manual_control/guide.ko.md) |
-| 듀얼 후륜 확인 | `python -m vehicle --rear-status` | [엔코더 조회·벤치 펄스·폐루프 속도 시험](vehicle/firmware/dual-rear.ko.md#설정과-시험-순서) |
-| 후륜 엔코더 시험 | `Encoder Test.lnk`, USB `python -m vehicle --encoder-usb`, Wi-Fi `python -m vehicle --encoder-test` | [센서 단독 배선, 빌드, 카운트 확인](vehicle/firmware/encoder-test.ko.md) |
-| 후륜 엔코더 보정 | `python -m vehicle --calibrate-encoders` | [차를 한 번 밀어 좌우 환산값을 확인하고 저장](hardware/control-parameters.ko.md#후륜-보정) |
-| IR 센서 모니터 | `python -m vehicle --sensors` | [설정과 PowerShell 실행](vehicle/sensor_monitor/guide.ko.md) |
-| IR 벽 추종 미리보기 | `python -m vehicle --preview-csv vehicle/ir_wall_following/examples/ir_wall_follow_preview.csv` | [IR 벽 추종](vehicle/ir_wall_following/guide.ko.md) |
+| 수동 조종 | `python -m vehicle.nano` 또는 [control-car.cmd](vehicle/manual_control/control-car.cmd) | [듀얼·중앙 후륜 자동 인식과 조종 키](vehicle/manual_control/guide.ko.md) |
+| 듀얼 후륜 확인 | `python -m vehicle.nano --rear-status` | [엔코더 조회·벤치 펄스·폐루프 속도 시험](vehicle/firmware/dual-rear.ko.md#설정과-시험-순서) |
+| 후륜 엔코더 시험 | `Encoder Test.lnk`, USB `python -m vehicle.nano --encoder-usb`, Wi-Fi `python -m vehicle.nano --encoder-test` | [센서 단독 배선, 빌드, 카운트 확인](vehicle/firmware/encoder-test.ko.md) |
+| 후륜 엔코더 보정 | `python -m vehicle.nano --calibrate-encoders` | [차를 한 번 밀어 좌우 환산값을 확인하고 저장](hardware/control-parameters.ko.md#후륜-보정) |
+| IR 센서 모니터 | `python -m vehicle.nano --sensors` | [설정과 PowerShell 실행](vehicle/sensor_monitor/guide.ko.md) |
+| IR 벽 추종 미리보기 | `python -m vehicle.nano --preview-csv vehicle/ir_wall_following/examples/ir_wall_follow_preview.csv` | [IR 벽 추종](vehicle/ir_wall_following/guide.ko.md) |
 | 라이다 레이더 | `python -m lidar.radar` 또는 [lidar-radar.cmd](lidar/radar/lidar-radar.cmd) | [RPLIDAR와 Pi 설정](lidar/acquisition/setup.md) · [레이더 사용법](lidar/radar/guide.md) |
 | 라이다 자율주행 | `python -m lidar.autopilot` | [미리보기와 Pi 배포](lidar/autopilot/guide.ko.md) · [경로 계획](lidar/autopilot/planning/track-planning.ko.md) |
 | 기록으로 출발·정지 검증 | `python -m lidar.autopilot --replay-drive --session "주행 데이터/회차폴더"` | [오프라인 주행 판단 재생](lidar/autopilot/guide.ko.md#저장된-스캔으로-주행-판단-검증) |
@@ -54,4 +65,4 @@ Windows에서는 [PowerShell 바로가기 모음](launchers/)에서 원하는 `.
 - [Uno USB 시리얼 제어](reference/Uno_Single_Rear_Motor/README.md)
 - [Nano Wi-Fi 진단 스케치](reference/springmaru_poweron_nano33_iot/README.md)
 
-앞바퀴 조향은 `python -m vehicle` 시작 메뉴 또는 `--steering servo|dynamixel` 옵션으로 선택합니다. 중앙 앞빔에는 ROBOTIS DYNAMIXEL XM430-W210-T를 사용할 예정이며, 장착 후 직진 위치와 좌우 이동 한계를 등록해야 합니다. [조향 설정](hardware/components/steering.ko.md)
+앞바퀴 조향은 `python -m vehicle.nano` 시작 메뉴 또는 `--steering servo|dynamixel` 옵션으로 선택합니다. 중앙 앞빔에는 ROBOTIS DYNAMIXEL XM430-W210-T를 사용할 예정이며, 장착 후 직진 위치와 좌우 이동 한계를 등록해야 합니다. [조향 설정](hardware/components/steering.ko.md)

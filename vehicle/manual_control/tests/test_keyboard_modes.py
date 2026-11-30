@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from vehicle import __main__ as control
+from vehicle import nano as control
 from vehicle.manual_control import keyboard
 
 

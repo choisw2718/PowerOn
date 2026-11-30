@@ -1,0 +1,50 @@
+# Measure first. Hardware can be read with commissioned=false.
+commissioned = false
+wheelbase_m = 0.0
+rear_track_m = 0.0
+max_center_mps = 0.15
+ir_enabled = false
+
+[rear]
+# Put the full /dev/serial/by-id/... path here.
+port = ""
+address = 128
+left_m_per_count = 0.0
+right_m_per_count = 0.0
+max_wheel_mps = 0.0
+
+[steering]
+port = ""
+device_id = 1
+baud = 1000000
+# Enter the three measured ticks together.
+# center_tick = ...
+# left_tick = ...
+# right_tick = ...
+
+[lidar]
+port = ""
+forward_deg = 0.0
+offset_mm = 0.0
+sensor_ahead_m = 0.0
+body_width_m = 0.0
+front_m = 0.0
+rear_m = 0.0
+turn_radius_m = 0.0
+stop_distance_m = 0.0
+acceleration_mps2 = 0.0
+deceleration_mps2 = 0.0
+lateral_mps2 = 0.0
+delay_ms = 0
+
+[ir]
+# Only for installed and measured SHARP sensors; see the project guide.
+library = ""
+corridor_mm = 0.0
+left_offset_mm = 0.0
+right_offset_mm = 0.0
+stop_front_mm = 200.0
+speed_mps = 0.08
+left_curve = []
+front_curve = []
+right_curve = []

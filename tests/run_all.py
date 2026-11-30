@@ -14,6 +14,7 @@ CPP_TESTS = FIRMWARE / "tests"
 PREVIEW = ROOT / "vehicle" / "ir_wall_following" / "examples" / "ir_wall_follow_preview.csv"
 PYTHON_TESTS = (
     "vehicle/manual_control/tests",
+    "vehicle/pi/tests",
     "vehicle/drive_data/tests",
     "vehicle/sensor_monitor/tests",
     "vehicle/ir_wall_following/tests",

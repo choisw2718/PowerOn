@@ -10,7 +10,7 @@
 
 ### 주행하며 수집
 
-- **노트북 수동 조종**은 기존 `python -m vehicle`을 사용합니다. Pi SSH가 가능하면 같은 회차에 라이다를 함께 기록합니다. Windows 기본 대상은 `user@192.168.50.61`입니다. `--lidar-ssh 사용자@호스트`로 바꿀 수 있습니다. 무인 접속에는 노트북의 기존 SSH 키와 확인된 Pi 호스트 키가 필요합니다. 센서 연결이 끊긴 구간의 사유는 이벤트에서 확인합니다.
+- **노트북 수동 조종**은 기존 `python -m vehicle.nano`을 사용합니다. Pi SSH가 가능하면 같은 회차에 라이다를 함께 기록합니다. Windows 기본 대상은 `user@192.168.50.61`입니다. `--lidar-ssh 사용자@호스트`로 바꿀 수 있습니다. 무인 접속에는 노트북의 기존 SSH 키와 확인된 Pi 호스트 키가 필요합니다. 센서 연결이 끊긴 구간의 사유는 이벤트에서 확인합니다.
 - **Pi에서 기록**하려면 `python3 -m lidar.autopilot --port /dev/ttyUSB0`로 미리보기를 실행합니다. `--drive`는 후륜 구성에 맞는 명령을 사용합니다. 상세 기록을 지원하는 듀얼 후륜 펌웨어는 자율주행 속도 명령 응답에 엔코더와 출력을 함께 보냅니다. 통합 콘솔의 `--interactive`는 수동 대기 중에도 같은 USB 연결로 계속 스캔합니다. Pi 프로젝트의 `주행 데이터`에 먼저 저장하므로 노트북 연결이 끊겨도 회차를 보존합니다. [Pi 사용법](../../lidar/autopilot/guide.ko.md)
 - **부품 교체** 때는 공용 프로필의 `cad.hardware_revision`과 해당 보정값을 갱신합니다. 특정 회차에만 붙일 때는 `--hardware-rev body-3.5-r2 --change-note "오른쪽 후륜 교체 및 둘레 재측정"`처럼 입력합니다. 센서가 실제로 보고한 카운트, 계산한 목표, Nano ACK는 각각 구분해 해석합니다. 펌웨어가 버전 ID를 제공하지 않으면 회차에는 `unknown`이 남습니다.
 - **시각**은 장치별 단조 시각을 사용합니다. Pi USB 스캔과 연결된 센서 자료는 같은 Pi 시간축으로 맞춥니다. 노트북에서 SSH로 수신한 스캔의 수신 시각에는 네트워크 지연이 포함됩니다.
@@ -20,7 +20,7 @@
 상세 기록을 지원하는 일반 Nano 펌웨어를 올린 후 기존 조종기를 시작합니다. 주행, 대기, 벤치 펄스 및 종료 직후에 초당 최대 20회 상태를 요청합니다. `X` 또는 `Space`로 정지한 뒤 같은 회차 안에서 관성 이동과 정지 상태를 계속 기록할 수 있습니다. `Q`로 종료하면 먼저 정지·중앙 복귀를 명령하고 1.5초간 기록합니다. `M`은 타임라인에 번호를 남기므로 영상에서 대응하는 순간이나 노면 변경을 표시할 때 사용합니다.
 
 ```powershell
-python -m vehicle --steering servo --change-note "직선, 마른 바닥, 적재 0.5 kg, 주행 전 배터리 실측 12.1 V"
+python -m vehicle.nano --steering servo --change-note "직선, 마른 바닥, 적재 0.5 kg, 주행 전 배터리 실측 12.1 V"
 ```
 
 Nano 표본에는 좌우 원시 A/B 카운트와 잘못된 전이 횟수, 목표·추정 휠 속도, Nano가 적용한 부호 있는 PWM 값, 요구 속도와 램프 적용 속도, 조향 목표·펄스, 구동 허가, 고장 및 출력 차단 시점이 들어갑니다. 펌웨어가 사용하는 엔코더 환산값과 설정 버스 전압도 남습니다. 실제 배터리 전압은 시험 조건으로 기입합니다. 서보 각도와 펄스는 목표값입니다. Pi가 연결된 경우 기존 SSH 라이다 기록도 같은 회차에 남습니다.
@@ -31,14 +31,14 @@ Pi의 듀얼 후륜 자율주행에서는 속도 명령과 같은 응답으로 �
 
 ### 속도·정지거리와 보정 후보 분석
 
-`python -m vehicle --calibrate-encoders`로 기록한 회차에는 줄자로 잰 거리도 저장됩니다. 나중에 `python -m vehicle.drive_data analyze "주행 데이터/회차폴더"`만 실행하면 같은 거리로 좌우 보정 결과를 다시 계산합니다.
+`python -m vehicle.nano --calibrate-encoders`로 기록한 회차에는 줄자로 잰 거리도 저장됩니다. 나중에 `python -m vehicle.drive_data analyze "주행 데이터/회차폴더"`만 실행하면 같은 거리로 좌우 보정 결과를 다시 계산합니다.
 
 ```powershell
 python -m vehicle.drive_data analyze "주행 데이터/회차폴더" --csv "telemetry.csv"
 python -m vehicle.drive_data analyze "주행 데이터/회차폴더" --reference-csv "video-distance.csv" --reference-offset-s 4.20
 ```
 
-후륜 거리 보정만 할 때는 모터 전원을 끄고 일반 듀얼 후륜 펌웨어에서 `python -m vehicle`로 기록합니다. 처음과 끝에서 각각 1초 이상 정지하고 직진으로 한 번만 밉니다. 아래의 `1.00`을 실제 이동거리(m)로 바꾸면 `straight_push`에 양쪽 환산값과 공용 프로필에 넣을 세 값이 표시됩니다. [입력 위치와 식](../../hardware/control-parameters.ko.md#후륜-보정)
+후륜 거리 보정만 할 때는 모터 전원을 끄고 일반 듀얼 후륜 펌웨어에서 `python -m vehicle.nano`로 기록합니다. 처음과 끝에서 각각 1초 이상 정지하고 직진으로 한 번만 밉니다. 아래의 `1.00`을 실제 이동거리(m)로 바꾸면 `straight_push`에 양쪽 환산값과 공용 프로필에 넣을 세 값이 표시됩니다. [입력 위치와 식](../../hardware/control-parameters.ko.md#후륜-보정)
 
 ```powershell
 python -m vehicle.drive_data analyze "주행 데이터/회차폴더" --straight-distance-m 1.00

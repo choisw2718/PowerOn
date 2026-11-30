@@ -6,7 +6,7 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from vehicle import __main__ as control
+from vehicle import nano as control
 from vehicle.manual_control import rear_drive
 from vehicle.wifi.client import READY_BANNER, WifiController
 

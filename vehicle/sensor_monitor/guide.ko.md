@@ -46,7 +46,7 @@ Nano 33 IoT 입력은 3.3V용이며 5V tolerant가 아닙니다. 이 설정 변�
 프로젝트 폴더에서 실행합니다. 키보드 조종기와 동시에 접속하지 말고 기존 조종기는 Q로 종료합니다.
 
 ```powershell
-python -u -m vehicle --sensors
+python -u -m vehicle.nano --sensors
 ```
 
 0.5초마다 LEFT/A0, FRONT/A1, RIGHT/A2의 ADC·ADC 핀 전압·센서 Vo·거리(cm)·상태·사용 가능 여부와 적용 분압비를 출력합니다. 현재 직결 설정이면 `left=1.000, front=1.000, right=1.000`이어야 합니다. 예전 펌웨어가 분압비를 보고하지 않으면 `unknown`으로 표시합니다. 범위 밖이나 오류 상태의 거리는 `--`로 표시하며 포화 800mm를 실측 80cm처럼 표시하지 않습니다. Ctrl+C로 종료합니다. 시작 시 STOP, 종료 시 기존 IDLE을 전송합니다. 주행 명령은 보내지 않으며 기존 접속/종료의 서보 중앙 동작은 적용됩니다.

@@ -61,8 +61,9 @@ def finite(value):
     return number
 
 
-def load_run(folder):
-    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+def load_run(folder, manifest=None):
+    if manifest is None:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     config, polls = {}, {}
     rows, marks, legacy_speeds = [], [], []
     lidar_stops = []
@@ -343,7 +344,14 @@ def straight_push_calibration(rows, distance_m):
 
 
 def analyze_run(folder, reference_csv=None, reference_offset_s=0.0, *, straight_distance_m=None):
-    manifest, rows, marks, legacy, faults, quality, lidar_stops = load_run(folder)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("mode") == "pi-runtime":
+        from .pi_analysis import analyze_pi_run
+
+        if reference_csv is not None or straight_distance_m is not None:
+            raise ValueError("Pi wheel calibration uses vehicle.remote calibrate-rear")
+        return analyze_pi_run(folder, manifest)
+    manifest, rows, marks, legacy, faults, quality, lidar_stops = load_run(folder, manifest)
     if (straight_distance_m is None and reference_csv is None and manifest.get("mode") == "encoder-calibration"
             and manifest.get("state") == "closed"):
         straight_distance_m = manifest.get("straight_distance_m")
@@ -407,7 +415,9 @@ def analyze_run(folder, reference_csv=None, reference_offset_s=0.0, *, straight_
 
 
 def write_samples(path, rows):
+    pi_columns = ("measured_steer_tick", "measured_steer_deg", "mode", "left_target_qpps", "right_target_qpps")
+    columns = CSV_FIELDS + pi_columns if rows and rows[0]["source"] == "pi" else CSV_FIELDS
     with path.open("x", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS)
+        writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)

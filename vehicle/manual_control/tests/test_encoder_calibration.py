@@ -7,7 +7,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from hardware.generate_firmware_profile import HEADER, render_header
-from vehicle import __main__ as control
+from vehicle import nano as control
 from vehicle.manual_control import calibration
 
 

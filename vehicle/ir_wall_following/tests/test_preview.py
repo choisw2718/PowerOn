@@ -5,7 +5,7 @@ from contextlib import nullcontext
 import unittest
 from unittest.mock import patch
 
-from vehicle import __main__ as control
+from vehicle import nano as control
 from vehicle.ir_wall_following import preview
 
 

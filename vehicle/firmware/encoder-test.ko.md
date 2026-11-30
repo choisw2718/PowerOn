@@ -20,10 +20,10 @@ Nano와 엔코더의 전원을 끈 상태에서 작업합니다. 좌우는 차�
 ## USB로 시험하기
 
 1. Nano에 듀얼 후륜 설정의 `PowerOnNano`가 올라가 있으면 USB 조회를 바로 실행할 수 있습니다. 처음 설치하거나 Wi-Fi·서보 동작을 끄고 확인하려면 [USB 전용 시험 빌드](#시험용-펌웨어-빌드)를 사용합니다.
-2. 저장소 루트에서 `python -m vehicle --encoder-usb`를 실행하거나 Windows에서 `launchers/Encoder Test.lnk`를 엽니다. 처음 한 번 `pyserial`이 필요하면 `python -m pip install pyserial`을 실행합니다.
+2. 저장소 루트에서 `python -m vehicle.nano --encoder-usb`를 실행하거나 Windows에서 `launchers/Encoder Test.lnk`를 엽니다. 처음 한 번 `pyserial`이 필요하면 `python -m pip install pyserial`을 실행합니다.
 3. 바퀴를 띄우고 한쪽을 천천히 한 방향으로 돌린 뒤 반대로 돌립니다. 해당 쪽 `count`의 증감 방향이 바뀌고 멈췄을 때 값이 유지되는지 봅니다. 다른 쪽도 같은 방식으로 시험합니다. 기어 저항이 큰 경우 억지로 돌리지 않습니다. 종료는 `Ctrl+C`입니다.
 
-실행 모드의 Nano가 한 대면 COM 포트를 자동으로 고릅니다. `python -m vehicle --encoder-usb COM6`처럼 현재 포트를 직접 지정할 수도 있습니다. 포트 목록에서는 **Enter**로 다시 검색하고 **Q**로 종료합니다. 부트로더 포트만 보이면 RESET을 한 번 누르고 재검색합니다. 응답이 멈추면 같은 COM 포트를 쓰는 시리얼 모니터를 닫고 데이터 USB 케이블을 뺐다가 다시 연결합니다. 포트를 자동으로 골랐다면 같은 콘솔에서 **Enter**로 재시도할 수 있습니다.
+실행 모드의 Nano가 한 대면 COM 포트를 자동으로 고릅니다. `python -m vehicle.nano --encoder-usb COM6`처럼 현재 포트를 직접 지정할 수도 있습니다. 포트 목록에서는 **Enter**로 다시 검색하고 **Q**로 종료합니다. 부트로더 포트만 보이면 RESET을 한 번 누르고 재검색합니다. 응답이 멈추면 같은 COM 포트를 쓰는 시리얼 모니터를 닫고 데이터 USB 케이블을 뺐다가 다시 연결합니다. 포트를 자동으로 골랐다면 같은 콘솔에서 **Enter**로 재시도할 수 있습니다.
 
 화면은 갱신되는데 돌린 쪽 `count`가 그대로라면 센서 Vcc와 공통 GND를 먼저 확인하고, 손으로 돌릴 때 Nano 핀에서 A와 B가 각각 HIGH와 LOW를 오가는지 확인합니다. 한 채널만 바뀌면 `+1`과 `−1`이 반복돼 화면에서 거의 제자리로 보일 수 있습니다.
 
@@ -61,7 +61,7 @@ JGA25-370 계열의 자석식 엔코더 옵션은 회전하는 자석의 자기�
 ```powershell
 arduino-cli compile --fqbn arduino:samd:nano_33_iot --build-path build/encoder-tests/usb --build-property "compiler.cpp.extra_flags=-DPOWERON_ENCODER_BENCH -DPOWERON_ENCODER_BENCH_USB_ONLY" vehicle/firmware/PowerOnNano
 arduino-cli upload --port COM6 --fqbn arduino:samd:nano_33_iot --input-dir build/encoder-tests/usb vehicle/firmware/PowerOnNano
-python -m vehicle --encoder-usb
+python -m vehicle.nano --encoder-usb
 ```
 
 USB 전용 빌드는 Wi-Fi 모듈을 리셋 상태로 유지하며 개인 `wifi_secrets.h` 없이 컴파일할 수 있습니다. Wi-Fi 시험 빌드는 개인 Wi-Fi 설정을 준비하고 다음 명령을 사용합니다.
@@ -69,7 +69,7 @@ USB 전용 빌드는 Wi-Fi 모듈을 리셋 상태로 유지하며 개인 `wifi_
 ```powershell
 arduino-cli compile --fqbn arduino:samd:nano_33_iot --build-path build/encoder-tests/wifi --build-property "compiler.cpp.extra_flags=-DPOWERON_ENCODER_BENCH" vehicle/firmware/PowerOnNano
 arduino-cli upload --port COM6 --fqbn arduino:samd:nano_33_iot --input-dir build/encoder-tests/wifi vehicle/firmware/PowerOnNano
-python -m vehicle --encoder-test
+python -m vehicle.nano --encoder-test
 ```
 
 Wi-Fi 자동 검색이 실패하면 `--host NANO_IP`를 추가합니다. Wi-Fi 시험 빌드의 메인 루프가 약 16초 정체되면 보드가 재부팅될 수 있으며 새 TCP 연결의 `STATUS`에서 `watchdog_reset=1`을 확인할 수 있습니다. 일반 주행 모드로 돌아가려면 [시험 옵션 없이 빌드·업로드](upload.ko.md#업로드가-필요한-경우)합니다. 일반 주행 빌드의 Wi-Fi 조회는 연결·종료 때 조향을 중앙으로 움직일 수 있습니다.

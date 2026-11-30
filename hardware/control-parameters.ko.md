@@ -13,7 +13,7 @@
 상세 기록을 지원하는 듀얼 후륜 일반 펌웨어와 같은 Wi-Fi에서 다음 명령을 실행합니다.
 
 ```powershell
-python -m vehicle --calibrate-encoders
+python -m vehicle.nano --calibrate-encoders
 ```
 
 출발 표시에서 기다리다가 안내가 뜨면 앞으로 한 번 밉니다. 도착 표시에서 멈추고 Enter를 누른 뒤 줄자로 잰 거리(m)를 입력합니다. 최소 0.20 m와 양쪽 각각 10카운트 이상이 필요합니다. 화면에 좌우 카운트 변화와 mm/count가 나옵니다. 저장 질문에 `y`를 입력하면 [공용 프로필](control_profile.json)과 Arduino 헤더가 함께 갱신됩니다. Nano에 적용할 때는 펌웨어를 빌드·업로드합니다.
