@@ -49,6 +49,7 @@ class Decision:
     speed_scale: float = 1.0
     curvature_ahead: tuple[tuple[float, float], ...] = ()
     held_clear_m: float | None = None  # Observed clearance if the latest command is never renewed.
+    bilateral_length: float = 0.0  # Fresh route length supported by measured walls on both sides.
 
 
 @dataclass
@@ -184,10 +185,16 @@ def footprint_path(points, rays, config, steer, horizon, geometry=None, motion=N
         nearest = margin_goal ** 2
         # Score the near swept body after the common initial pose, where a steering change can help.
         score_section = score_clearance and 0.08 <= travel <= 0.50
+        # Body contact, clearance scoring and transverse wall samples each use
+        # only a short longitudinal slice. Other returns need no side projection.
+        min_ahead = -max(padded_rear, config.rear + margin_goal if score_section else 0.0, 0.09)
+        max_ahead = max(padded_front, config.front + margin_goal if score_section else 0.0, 0.09)
         isolated_block = False
         for point_x, point_y in points:
             dx, dy = point_x - x, point_y - y
             ahead = dx * cos_yaw + dy * sin_yaw
+            if ahead < min_ahead or ahead > max_ahead:
+                continue
             side = -dx * sin_yaw + dy * cos_yaw
             if -padded_rear <= ahead <= padded_front and abs(side) <= padded_side:
                 if wall_exclusions and (point_x, point_y) in wall_exclusions:
@@ -585,4 +592,5 @@ def plan(samples, config=TrackConfig(), previous_steer=0.0, *, memory=None, now=
                 ahead.append((guide.distances[index], 2 * abs(cross) / (ab * bc * ac)))
         preview += tuple(ahead)
     return Decision(config.pwm, -best.steer, reason, clear, left_m,
-                    right_m, curvature, turn_in, 0.40 if limited else 1.0, preview, held)
+                    right_m, curvature, turn_in, 0.40 if limited else 1.0, preview, held,
+                    min(memory.bilateral_length, clear, held) if guide is not None and not turn_side else 0.0)

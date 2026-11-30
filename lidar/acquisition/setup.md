@@ -44,7 +44,7 @@ Pi에 Raspberry Pi OS와 SSH 설정이 이미 있으면 3절로 이동합니다.
 12. 이미지를 씁니다.
 13. 쓰기와 확인이 끝나면 microSD를 꺼냅니다.
 
-`andrea`와 `user`는 이 프로젝트 실행 파일의 기본값입니다. 다른 값으로 설정했다면 SSH 명령과 레이더의 **SSH 주소**도 바꿉니다. [Raspberry Pi Imager 설정 안내](https://www.raspberrypi.com/documentation/computers/getting-started.html#step-3-customise-your-operating-system-recommended)
+현재 프로젝트 바로가기의 SSH 주소는 `user@192.168.50.61`입니다. Pi의 계정이나 IP가 다르면 SSH 명령과 레이더의 **SSH 주소**에 실제 값을 입력합니다. [Raspberry Pi Imager 설정 안내](https://www.raspberrypi.com/documentation/computers/getting-started.html#step-3-customise-your-operating-system-recommended)
 
 ### 3. 장비 연결 및 Pi 접속
 
@@ -58,7 +58,7 @@ Pi에 Raspberry Pi OS와 SSH 설정이 이미 있으면 3절로 이동합니다.
 8. **Windows PowerShell**에서 다음 명령을 실행합니다.
 
    ```powershell
-   ssh user@andrea.local
+   ssh user@192.168.50.61
    ```
 
 9. 처음 접속할 때 SSH 키 확인 메시지가 나오면 접속 대상이 해당 Pi인지 확인합니다. 확인 후 `yes`를 입력합니다.
@@ -149,7 +149,7 @@ If the Pi has Raspberry Pi OS and SSH access, go to section 3. SSH gives the PC 
 12. Write the OS image to the card.
 13. When Imager completes the check, remove the card from the PC.
 
-The launcher uses `user@andrea.local` by default. If you select different values, use them in the SSH command and the radar **SSH 주소** field.
+The launcher currently uses `user@192.168.50.61`. If your Pi has a different account name or IP address, use those values in the SSH command and the radar **SSH 주소** field.
 
 ### 3. Connect the equipment and open the Pi terminal
 
@@ -163,7 +163,7 @@ The launcher uses `user@andrea.local` by default. If you select different values
 8. Enter this command in **Windows PowerShell**.
 
    ```powershell
-   ssh user@andrea.local
+   ssh user@192.168.50.61
    ```
 
 9. If SSH shows a host-key prompt, make sure that the target is the correct Pi.

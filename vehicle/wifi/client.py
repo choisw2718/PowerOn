@@ -7,6 +7,9 @@ from vehicle.drive_data import event, recording
 
 DEFAULT_PORT = 5000
 READY_BANNER = b"READY PowerOn Nano 33 IoT"
+READY_TIMEOUT_MESSAGE = (
+    "TCP connected, but no Nano READY reply. Check for another controller or a stalled Nano session."
+)
 
 
 class _RecordingSocket:
@@ -25,8 +28,8 @@ class _RecordingSocket:
         while b"\n" in self.pending:
             line, _, self.pending = self.pending.partition(b"\n")
             text = line.rstrip(b"\r").decode("ascii", errors="replace")
-            if text.startswith(("READY", "OK", "ERR", "STATUS", "REAR ", "STEERING", "SENSORS",
-                                "FIRMWARE ", "PONG", "AUTO ")):
+            if text.startswith(("READY", "OK", "ERR", "STATUS", "NETWORK", "REAR ", "ENCODERS ", "STEERING", "SENSORS",
+                                "FIRMWARE ", "PONG", "AUTO ", "TELEMETRY ")):
                 event("nano_reply", connection=self.connection, line=text)
         if len(self.pending) > 16384:
             self.pending.clear()
@@ -65,16 +68,12 @@ class WifiController:
         while b"\n" not in pending:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError(
-                    "Nano did not send READY; another controller may already be connected."
-                )
+                raise TimeoutError(READY_TIMEOUT_MESSAGE)
             self.socket.settimeout(remaining)
             try:
                 chunk = self.socket.recv(512)
             except socket.timeout as error:
-                raise TimeoutError(
-                    "Nano did not send READY; another controller may already be connected."
-                ) from error
+                raise TimeoutError(READY_TIMEOUT_MESSAGE) from error
             if not chunk:
                 raise ConnectionError("Nano closed the connection before sending READY.")
             pending.extend(chunk)
@@ -96,6 +95,29 @@ class WifiController:
                 event("nano_send_unconfirmed", connection=self.connection_id, command=command)
                 raise
             event("nano_command", connection=self.connection_id, command=command)
+
+    def try_send_optional(self, command: str) -> bool:
+        """Use from the socket's reader thread before optional telemetry polls."""
+        payload = (command + "\n").encode("ascii")
+        with self.write_lock:
+            timeout = self.socket.gettimeout()
+            self.socket.setblocking(False)
+            try:
+                written = self.socket.send(payload)
+            except BlockingIOError:
+                return False
+            except OSError:
+                event("nano_send_unconfirmed", connection=self.connection_id, command=command)
+                raise
+            finally:
+                self.socket.settimeout(timeout)
+            if written != len(payload):
+                # An incomplete line must never be followed by a drive command.
+                self.stop_event.set()
+                event("nano_send_unconfirmed", connection=self.connection_id, command=command)
+                raise ConnectionError("Partial Nano telemetry request. Control connection closed.")
+            event("nano_command", connection=self.connection_id, command=command)
+            return True
 
     def reader_loop(self) -> None:
         pending = bytearray(self.initial_data)
@@ -123,13 +145,13 @@ class WifiController:
 
             pending.extend(chunk)
 
-    def close_safely(self) -> bool:
+    def close_safely(self, *, send_idle: bool = True) -> bool:
         if self.socket.fileno() < 0:
             return False
 
         idle_sent = False
         try:
-            if not self.stop_event.is_set():
+            if send_idle and not self.stop_event.is_set():
                 self.send("IDLE")
                 idle_sent = True
                 time.sleep(0.05)

@@ -4,7 +4,7 @@
 
 namespace motor {
 void begin();
-void stop();
+void stop(const char *reason = nullptr);
 void commandPercent(float requestedPercent);
 void commandVoltage(float requestedVoltage);
 float commandReliableVoltage(float requestedVoltage);

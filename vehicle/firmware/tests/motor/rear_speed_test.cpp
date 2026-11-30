@@ -26,6 +26,12 @@ int main() {
   assert(quadratureStep(0, 3) == 0 && quadratureStep(2, 2) == 0);
   assert(quadratureStep(0, 1) + quadratureStep(1, 0) == 0);
 
+  using rear_speed::signedCount;
+  assert(signedCount(0x80000000u) == INT32_MIN);
+  assert(signedCount(UINT32_MAX) == -1);
+  assert(signedCount(1u - (UINT32_MAX - 1u)) == 3);
+  assert(signedCount((UINT32_MAX - 1u) - 1u) == -3);
+
   rear_speed::SpeedPI slow, fast;
   assert(slow.voltage(0.2f, 0.1f, 0.01f, 4, 8, 2, 6) >
          fast.voltage(0.2f, 0.2f, 0.01f, 4, 8, 2, 6));

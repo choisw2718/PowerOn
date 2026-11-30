@@ -18,7 +18,11 @@ class KeyboardModeTests(unittest.TestCase):
                 self.commands = []
                 self.stop_event = threading.Event()
                 self.closed = False
+                self.initial_data = b"READY PowerOn Nano 33 IoT\r\nSTATUS driver=L298N channel=A\r\n"
             def send(self, command): self.commands.append(command)
+            @property
+            def socket(self): return self
+            def recv(self, size): return b"OK STEERING servo\r\n"
             def reader_loop(self): pass
             def close_safely(self): self.closed = True; return True
         class Keyboard:
@@ -28,6 +32,7 @@ class KeyboardModeTests(unittest.TestCase):
         inputs = iter(keys)
         controller = Controller()
         args = SimpleNamespace(preview_csv=None, port=5000, host="fake-nano", sensors=False,
+                               encoder_test=False, encoder_usb=None, calibrate_encoders=False, steering=None,
                                connect_timeout=5.0, ready_timeout=3.0,
                                sensor_interval=0.5, sensor_duration=0.0, rear_status=False,
                                rear_speed=None, rear_test=None, rear_duration=1, rear_steer=0)
@@ -37,10 +42,12 @@ class KeyboardModeTests(unittest.TestCase):
         with patch.object(control, "parse_args", return_value=args), \
                 patch.object(control.sys.stdin, "isatty", return_value=True), \
                 patch.object(control, "WifiController", return_value=controller), \
+                patch("builtins.input", return_value="1"), \
                 patch.object(keyboard, "KeyboardInput", Keyboard), redirect_stdout(StringIO()):
             self.assertEqual(control.main(), 0)
         self.assertTrue(controller.closed)
-        return controller.commands
+        self.assertEqual(controller.commands[0], "STEERING servo")
+        return controller.commands[1:]
 
     def test_one_starts_and_zero_stops_then_manual_driving_works(self):
         self.assertEqual(self.run_keys(["1", "0", "w", "a", "q"]),

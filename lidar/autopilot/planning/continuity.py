@@ -251,5 +251,6 @@ class TrackContinuity:
         lease = lease_budget_ms(lease_route, anchor.reference, track, speed, now,
                                 feedback=feedback, measured_at_reference=False)
         lease = min(lease, math.floor(1000 * (MAX_BRIDGE_AGE - age)))
-        bridged = replace(route, clear_m=held.clear, reason="bridging scan gap", speed_scale=0.4)
+        bridged = replace(route, clear_m=held.clear, reason="bridging scan gap", speed_scale=0.4,
+                          bilateral_length=0.0)
         return bridged, lease

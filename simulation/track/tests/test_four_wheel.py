@@ -72,6 +72,23 @@ class FourWheelTest(unittest.TestCase):
         sim.integrate(0.02)
         self.assertEqual(sim.plant.encoder_counts, counts)
 
+    def test_small_power_increase_on_slick_floor_bounds_wheel_speed_and_encoder_travel(self):
+        sim = Simulation(SCENARIOS["loop"], environment="split-grip")
+        plant = sim.plant
+        target = sim.motion.max_speed * sim.motion.throttle_gain
+        initial = target - sim.motion.acceleration * 0.01
+        plant.ground_speeds = plant.wheel_speeds = (initial, initial)
+        sim.rear_x = 0.8
+        sim.applied_pwm = sim.motion.pwm_limit
+        dt = 0.005
+        sim.integrate(dt)
+
+        self.assertGreater(plant.wheel_speeds[0], plant.ground_speeds[0])
+        self.assertLessEqual(plant.wheel_speeds[0], target)
+        for turns, rollout in zip(plant.encoder_turns, plant.rollout):
+            self.assertGreater(turns * rollout, initial * dt)
+            self.assertLessEqual(turns * rollout, target * dt)
+
     def test_telemetry_loss_keeps_real_ticks_but_expires_feedback(self):
         sim = Simulation(SCENARIOS["loop"], environment="encoder-outage", feedback=True)
         sim.applied_pwm = sim.motion.pwm_limit

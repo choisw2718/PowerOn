@@ -47,9 +47,9 @@ void setMotorDirection(bool forward) {
 
 } // namespace
 
-void stop() {
+void stop(const char *reason) {
   if (dual_rear::kSelected) {
-    dual_rear::stop();
+    dual_rear::stop(reason);
     return;
   }
   targetDutyPercent = 0.0f;

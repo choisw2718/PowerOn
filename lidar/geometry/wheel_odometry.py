@@ -2,6 +2,8 @@
 
 import math
 
+from hardware import encoder_scales
+
 from .scan_geometry import Pose, PoseLog
 
 
@@ -23,14 +25,9 @@ class EncoderLog(PoseLog):
         self.max_speed = calibration["max_wheel_speed_mps"]
         if not all(math.isfinite(v) and v > 0 for v in (self.track, self.max_speed)):
             raise ValueError("Encoder feedback needs measured rear track and maximum wheel speed")
-        self.scales = []
-        for wheel in ("left", "right"):
-            rollout = calibration[wheel + "_rollout_m"]
-            counts = calibration[wheel + "_counts_per_rev"]
-            sign = calibration[wheel + "_encoder_sign"]
-            if not all(math.isfinite(v) and v > 0 for v in (rollout, counts)) or sign not in (-1, 1):
-                raise ValueError(f"Encoder feedback needs measured {wheel} rollout, counts/rev and sign")
-            self.scales.append(sign * rollout / counts)
+        self.scales = encoder_scales(calibration)
+        if not all(self.scales):
+            raise ValueError("Encoder feedback needs calibrated distance per count for both wheels")
         self.previous = None
         self.pose = Pose(0.0, 0.0, 0.0)
         super().__init__(file, live=live, on_sample=on_sample)

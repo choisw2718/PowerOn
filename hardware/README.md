@@ -2,11 +2,14 @@
 
 부품별 장착 상태와 차량 제어에 쓰는 값을 여기서 관리합니다. 장착 상태는 최신 사용자 설명과 기존 시험 기록을 기준으로 합니다.
 
+지금 준비할 값과 라이다 장착 뒤 필요한 값은 [최소 실측 목록과 계산식](control-parameters.ko.md)에 모았습니다. 아래 표는 부품별 상태입니다.
+
 | 부품 | 차량 장착 상태 | 확인·준비 사항 |
 | --- | --- | --- |
-| [body-3.5 차체와 네 바퀴](components/chassis.ko.md) | 전륜 개별 조향, 후륜 개별 구동 | 설계 기준 150 × 200 mm, 완성차 축간거리·돌출 폭·회전 궤적 실측 |
+| [body-3.5 차체와 네 바퀴](components/chassis.ko.md) | 전륜 개별 조향, 후륜 개별 구동 계획 | 설계 기준 150 × 200 mm, 완성차 축간거리·돌출 폭·회전 궤적 실측 |
 | [Hitec HS-311 서보 2개](components/steering.ko.md) | 장착 확인 | D5/D6의 좌우 대응과 실물 최대 조향각 확인 |
-| [좌우 후륜 모터·엔코더](components/propulsion.ko.md) | 좌우 한 세트씩 사용 | [JGA25-370 24 V / 620 RPM 배선과 보정](../vehicle/firmware/dual-rear.ko.md) |
+| [중앙 다이나믹셀 1개와 회전식 앞빔](components/steering.ko.md) | body5.frontbeam 설계 기준, 장착 예정 | 모델·어댑터 확인, 직진 틱과 좌우 한계 실측 |
+| [좌우 후륜 모터·엔코더](components/propulsion.ko.md) | JGA25-370 24 V / 무부하 620 RPM 두 개로 교체 예정 | [듀얼 후륜 배선과 보정](../vehicle/firmware/dual-rear.ko.md) |
 | [L298N 모터 드라이버](components/propulsion.ko.md#l298n-모터-드라이버) | 연결 기록 있음 | 모듈 고정, 점퍼·전원 분기 확인 |
 | [Arduino Nano 33 IoT](components/control-board.ko.md) | 사용 확인 · 차체 고정 미확인 | USB·Wi-Fi 응답 확인 기록 |
 | [SHARP GP2Y0A21YK0F 거리 센서 3개](components/ir-sensors.ko.md) | **미장착 · 장착 계획 있음** | 왼쪽 A0, 전방 A1, 오른쪽 A2 계획 |

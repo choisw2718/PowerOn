@@ -44,11 +44,44 @@ def run_cpp_tests(build_dir):
         ("ir_sensors/distance_sensors_test.cpp", (), ()),
         ("lidar_drive/drive_lease_test.cpp", (SKETCH_SRC / "lidar_drive" / "DriveLease.cpp",), ()),
         ("motor/rear_speed_test.cpp", (), ()),
+        ("steering/beam_angle_test.cpp", (), ()),
     ):
         binary = build_dir / (Path(test).stem + (".exe" if os.name == "nt" else ""))
         subprocess.run([compiler, *flags, CPP_TESTS / test, *extra_sources, "-o", binary],
                        env=env, check=True)
         subprocess.run([binary, *args], env=env, check=True)
+    run_drive_protocol_tests(build_dir, compiler, flags, env)
+
+
+def run_drive_protocol_tests(build_dir, compiler, flags, env):
+    sys.path.insert(0, str(ROOT))
+    from hardware import PARAMETERS
+    from hardware.generate_firmware_profile import render_header
+
+    src = build_dir / "firmware"
+    shutil.copytree(SKETCH_SRC, src)
+    sources = [src / path for path in (
+        "protocol/CommandRouter.cpp", "motor/Motor.cpp", "motor/DualRear.cpp",
+        "lidar_drive/DriveLease.cpp",
+    )]
+    for mode in ("locked", "calibrated", "legacy"):
+        rear = dict(PARAMETERS["dual_rear"], selected=mode != "legacy",
+                    max_wheel_speed_mps=0.0)
+        if mode == "calibrated":
+            # Synthetic values apply only to this executable's mocked motor outputs.
+            rear.update(straight_distance_m=0.6, left_straight_counts=1200, right_straight_counts=-600,
+                        rear_track_m=0.14, max_wheel_speed_mps=0.30, motor_bus_v=12,
+                        max_pwm_pct=35, target_accel_mps2=1.0)
+            for side in ("left", "right"):
+                rear.update({f"{side}_{name}": value for name, value in (
+                    ("motor_sign", 1), ("ff_v_per_mps", 10), ("kp", 5), ("ki", 2),
+                )})
+        (src / "hardware" / "VehicleProfile.h").write_text(
+            render_header(dict(PARAMETERS, dual_rear=rear)), encoding="utf-8")
+        binary = build_dir / ("drive_protocol_" + mode + (".exe" if os.name == "nt" else ""))
+        subprocess.run([compiler, "-I", src, *flags, CPP_TESTS / "lidar_drive/drive_protocol_test.cpp",
+                        *sources, "-o", binary], env=env, check=True)
+        subprocess.run([binary, mode], env=env, check=True)
 
 
 def main():

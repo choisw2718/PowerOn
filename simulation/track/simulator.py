@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from itertools import groupby
 import math
 import random
+import time
 
 from hardware import PARAMETERS
 from lidar.autopilot.motion.feedback import ActuationMonitor, MotionFeedback, approach
@@ -1352,10 +1353,12 @@ class SimulatorWindow:
 
     def tick(self):
         self.timer = None
+        started = time.monotonic()
         if self.sim.step():
             playback = self.playback.get()
-            delay = 1 if playback == "최대" else max(1, self.sim.period_ms // int(playback[0]))
-            self.timer = self.root.after(delay, self.tick)
+            interval = 0 if playback == "최대" else self.sim.period_ms / int(playback[0])
+            elapsed_ms = 1000 * (time.monotonic() - started)
+            self.timer = self.root.after(max(1, round(interval - elapsed_ms)), self.tick)
         else:
             self.stop()
         self.draw()

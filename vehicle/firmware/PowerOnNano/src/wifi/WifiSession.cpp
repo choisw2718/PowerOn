@@ -11,7 +11,9 @@ namespace {
 constexpr uint16_t kTcpPort = 5000;
 constexpr uint16_t kDiscoveryPort = 5001;
 constexpr uint32_t kWiFiRetryMs = 5000;
+constexpr uint32_t kWiFiJoinTimeoutMs = 8000;
 constexpr uint32_t kSocketRetryMs = 5000;
+constexpr uint32_t kListenerCheckMs = 2000;
 // WiFiNINA utility/wifi_spi.h wl_tcp_state values.
 constexpr uint8_t kTcpListenState = 1;
 constexpr uint8_t kTcpEstablishedState = 4;
@@ -22,12 +24,14 @@ WiFiServer server(kTcpPort);
 WiFiUDP discovery;
 WiFiClient controller;
 bool hasController = false;
-bool wifiModuleAvailable = false;
+bool wifiConfigured = false;
+bool wifiModuleMissing = false;
 bool wifiWasConnected = false;
 bool wifiServerStarted = false;
 bool discoveryStarted = false;
 uint32_t lastWiFiAttemptMs = 0;
 uint32_t lastSocketAttemptMs = 0;
+uint32_t lastListenerCheckMs = 0;
 uint32_t discoveryPackets = 0;
 uint32_t discoveryRequests = 0;
 uint32_t discoveryReplies = 0;
@@ -73,28 +77,45 @@ void closeController(SessionHandler stopSession) {
   resetLineParser();
 }
 
+bool listenerReady(uint8_t state) {
+  return state == kTcpListenState || state == kTcpEstablishedState;
+}
+
 bool serviceWiFi(SessionHandler stopSession) {
-  if (!wifiModuleAvailable) {
+  if (!wifiConfigured) {
     stopSession(false);
     return false;
   }
-  if (WiFi.status() == WL_CONNECTED) {
+  const uint32_t now = millis();
+  if (!wifiWasConnected && now - lastWiFiAttemptMs < kWiFiRetryMs) return false;
+
+  const uint8_t status = WiFi.status();
+  if (status == WL_CONNECTED) {
+    wifiModuleMissing = false;
     if (!wifiWasConnected) {
       wifiWasConnected = true;
-      lastSocketAttemptMs = millis() - kSocketRetryMs;
+      lastSocketAttemptMs = now - kSocketRetryMs;
+    }
+    if (wifiServerStarted && !hasController && now - lastListenerCheckMs >= kListenerCheckMs) {
+      lastListenerCheckMs = now;
+      if (!listenerReady(server.status())) {
+        Serial.println(F("TCP listener closed; restarting"));
+        server.end();
+        wifiServerStarted = false;
+        lastSocketAttemptMs = now - kSocketRetryMs;
+      }
     }
     if ((!wifiServerStarted || !discoveryStarted) &&
-        millis() - lastSocketAttemptMs >= kSocketRetryMs) {
-      lastSocketAttemptMs = millis();
+        now - lastSocketAttemptMs >= kSocketRetryMs) {
+      lastSocketAttemptMs = now;
       if (!wifiServerStarted) {
         server.begin();
         const uint8_t state = server.status();
+        lastListenerCheckMs = now;
         Serial.print(F("TCP start state=")); Serial.println(state);
         // WiFiServer::operator bool() only confirms socket allocation, while
         // startServer() does not expose its result. Read the NINA TCP state.
-        wifiServerStarted = static_cast<bool>(server) &&
-                            (state == kTcpListenState ||
-                             state == kTcpEstablishedState);
+        wifiServerStarted = static_cast<bool>(server) && listenerReady(state);
         if (wifiServerStarted) {
           Serial.print(F("READY WIFI=")); Serial.print(wifiSsid);
           Serial.print(F(" IP=")); Serial.print(WiFi.localIP());
@@ -126,11 +147,20 @@ bool serviceWiFi(SessionHandler stopSession) {
     Serial.println(F("WIFI DISCONNECTED; motor stopped"));
     wifiWasConnected = false;
   }
-  if (millis() - lastWiFiAttemptMs >= kWiFiRetryMs) {
+  if (status == WL_NO_MODULE) {
+    if (!wifiModuleMissing) Serial.println(F("ERR NINA module missing; retrying in 5 s"));
+    wifiModuleMissing = true;
     lastWiFiAttemptMs = millis();
+    return false;
+  }
+  wifiModuleMissing = false;
+  if (now - lastWiFiAttemptMs >= kWiFiRetryMs) {
     Serial.print(F("Connecting to Wi-Fi ")); Serial.println(wifiSsid);
     const int result = WiFi.begin(wifiSsid, wifiPassword);
-    if (result != WL_CONNECTED) {
+    lastWiFiAttemptMs = millis();
+    if (result == WL_CONNECTED) {
+      lastWiFiAttemptMs -= kWiFiRetryMs;  // Start listeners on the next loop.
+    } else {
       Serial.print(F("WIFI connect result=")); Serial.println(result);
     }
   }
@@ -166,11 +196,8 @@ void begin(const char *ssid, const char *password, SessionHandler stopSession) {
     Serial.println(F("ERR set a private 8-63 character Wi-Fi password"));
     return;
   }
-  if (WiFi.status() == WL_NO_MODULE) {
-    Serial.println(F("ERR NINA module missing; motor stays disabled"));
-    return;
-  }
-  wifiModuleAvailable = true;
+  WiFi.setTimeout(kWiFiJoinTimeoutMs);
+  wifiConfigured = true;
   lastWiFiAttemptMs = millis() - kWiFiRetryMs;
   serviceWiFi(stopSession);
 }
@@ -192,7 +219,8 @@ bool service(CommandHandler executeCommand, SessionHandler stopSession, StatusHa
       printStatus(controller);
     }
   }
-  if (hasController) pollController(executeCommand);
+  if (hasController && !controller.getWriteError()) pollController(executeCommand);
+  if (hasController && controller.getWriteError()) closeController(stopSession);
   return true;
 }
 

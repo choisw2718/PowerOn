@@ -1,15 +1,17 @@
 """Share one Nano connection between the Pi's planner and the operator."""
 
 from contextlib import closing, suppress
+import math
 import threading
 import time
 
-from vehicle.manual_control.keyboard import KeyboardCommands, KeyboardInput
+from vehicle.manual_control.keyboard import KeyboardCommands, KeyboardInput, clamp
+from vehicle.manual_control.rear_drive import KEYBOARD_INPUT_LEASE_S, MAX_STEER_DEG, RENEW_INTERVAL_S
 from vehicle.drive_data import event
 from lidar.acquisition.serial_scan import ScanInterrupted
 
 from .planning.continuity import MAX_LEASE_MS
-from .runner import AutonomyStopped, DriveProgress, NanoDrive, run
+from .runner import (AutonomyStopped, DriveProgress, NanoDrive, NanoRejected, check_dual_drive, run)
 
 
 POLL_S = 0.05
@@ -17,6 +19,9 @@ RETRY_S = 0.5
 MANUAL_SETTLE_S = 2.0
 MANUAL_REPLIES = {
     "DRIVE": "OK DRIVE applied_nominal_V=",
+    "DUAL": "OK DUAL ARM",
+    "SPEED": "OK SPEED ",
+    "STEER": "OK",
     "IDLE": "OK IDLE",
     "STOP": "OK STOP",
     "STATUS": "STATUS ",
@@ -36,14 +41,23 @@ class AutoAttempt:
         self.stop = threading.Event()
         self.progress = DriveProgress(guard=console.lock)
 
-    def request(self, command, expected):
+    @property
+    def dual_speed_limit(self):
+        # The attempt keeps ownership of the same socket while a command is sent.
+        return getattr(self.console.nano, "dual_speed_limit", None)
+
+    @property
+    def lidar_telemetry(self):
+        return getattr(self.console.nano, "lidar_telemetry", False)
+
+    def request(self, command, expected, *, prefix=False):
         console = self.console
         # Keep the ownership check and the actual Nano write under the same lock.
         with console.lock:
             if self is not console.attempt or console.stop.is_set():
                 raise AttemptCancelled
-            reply = console.nano.request(command, expected)
-            if (not console.autonomous and command.startswith("LIDAR DRIVE ")
+            reply = console.nano.request(command, expected, prefix=prefix)
+            if (not console.autonomous and command.startswith(("LIDAR DRIVE ", "LIDAR SPEED "))
                     and float(command.split()[2]) > 0):
                 console.autonomous = True
                 console.report("fresh scans confirmed")
@@ -51,10 +65,14 @@ class AutoAttempt:
 
 
 class DriveConsole:
-    def __init__(self, host, port, speed_config):
+    def __init__(self, host, port, speed_config, steering="servo", provisional=False, dual_speed=False):
+        self.steering = steering
         self.host = host
         self.port = port
         self.coast_s = speed_config.max_speed / speed_config.deceleration
+        self.provisional = provisional
+        self.require_dual = provisional or dual_speed
+        self.manual_limit_mps = speed_config.max_speed if self.require_dual else math.inf
         self.lock = threading.RLock()
         self.stop = threading.Event()
         self.keys = KeyboardCommands()
@@ -64,6 +82,9 @@ class DriveConsole:
         self.autonomous = False
         self.settled_at = 0.0
         self.manual_power_possible = False
+        self.manual_speed_mmps = 0
+        self.manual_input_expires = 0.0
+        self.manual_next_renew = 0.0
         self.worker_failed = False
 
     def report(self, reason):
@@ -79,6 +100,7 @@ class DriveConsole:
     def _disconnect(self):
         nano, self.nano = self.nano, None
         self.keys.reset()
+        self.manual_speed_mmps = 0
         if nano is not None:
             with suppress(OSError):
                 nano.close()
@@ -90,11 +112,14 @@ class DriveConsole:
         try:
             return self.nano.request(command, expected, prefix=expected.endswith((" ", "=")))
         except OSError as error:
+            if command == "DUAL ARM" and isinstance(error, NanoRejected):
+                self.report(str(error))
+                return None
             self._disconnect()
             self.report(f"Nano connection lost: {error}")
             return None
 
-    def _end_attempt(self):
+    def _end_attempt(self, reason="operator selected manual control"):
         attempt, self.attempt = self.attempt, None
         self.autonomous = False
         if attempt is None:
@@ -102,6 +127,7 @@ class DriveConsole:
         attempt.stop.set()
         stopped = self._request("IDLE") is not None
         if attempt.progress.lease_ends_at is not None:
+            event("lidar_stop", confirmed=stopped, reason=reason)
             now = time.monotonic()
             last_power = now if stopped else max(now + MAX_LEASE_MS / 1000, attempt.progress.lease_ends_at)
             self.settled_at = max(self.settled_at, last_power + self.coast_s)
@@ -112,6 +138,41 @@ class DriveConsole:
             # Manual commands may exceed the planner's normal speed setting.
             self.settled_at = max(self.settled_at, time.monotonic() + max(MANUAL_SETTLE_S, self.coast_s))
             self.manual_power_possible = False
+
+    def _dual_manual_key(self, key, limit_mps):
+        if key.lower() in {"w", "s"}:
+            limit_mmps = math.floor(min(limit_mps, self.manual_limit_mps) * 1000 + 1e-6)
+            step = max(1, min(20, limit_mmps // 5))
+            target = clamp(self.manual_speed_mmps + (step if key.lower() == "w" else -step),
+                           -limit_mmps, limit_mmps)
+            if self.manual_speed_mmps and self.manual_speed_mmps * target <= 0:
+                self.manual_speed_mmps = 0
+                return self._request("STOP")
+            if not self.manual_speed_mmps and self._request("DUAL ARM") is None:
+                return None
+            self.manual_speed_mmps = target
+            self.manual_input_expires = time.monotonic() + KEYBOARD_INPUT_LEASE_S
+            self.manual_power_possible = True
+        if not self.manual_speed_mmps:
+            steer = clamp(self.keys.steering_degrees, -MAX_STEER_DEG, MAX_STEER_DEG)
+            return self._request(f"STEER {steer:.1f}")
+        return self._renew_manual(time.monotonic())
+
+    def _renew_manual(self, now):
+        steer = clamp(self.keys.steering_degrees, -MAX_STEER_DEG, MAX_STEER_DEG)
+        self.manual_next_renew = now + RENEW_INTERVAL_S
+        return self._request(f"SPEED {self.manual_speed_mmps / 1000:.3f} {steer:.1f}")
+
+    def service_manual(self):
+        with self.lock:
+            if not self.manual_speed_mmps or self.stop.is_set():
+                return
+            now = time.monotonic()
+            if now >= self.manual_input_expires:
+                self.manual_speed_mmps = 0
+                self._request("STOP")
+            elif now >= self.manual_next_renew:
+                self._renew_manual(now)
 
     def handle_key(self, key):
         with self.lock:
@@ -125,6 +186,7 @@ class DriveConsole:
                 return
             if command == "AUTO START":
                 if not self.auto_requested:
+                    self.manual_speed_mmps = 0
                     if self._request("IDLE") is not None:
                         self._settle_after_manual()
                     self.auto_requested = True
@@ -143,19 +205,32 @@ class DriveConsole:
                     self.keys.reset()
                     self.report("input discarded while reconnecting or stopping; press the key again")
                     return
+                if verb in {"STOP", "IDLE"}:
+                    self.manual_speed_mmps = 0
+                limit = getattr(self.nano, "dual_speed_limit", None)
+                if verb == "DRIVE" and limit is not None:
+                    reply = self._dual_manual_key(key, limit)
+                    if reply is not None:
+                        print(f"< {reply}", flush=True)
+                    return
                 if verb == "DRIVE" and self.keys.motor_voltage:
                     self.manual_power_possible = True
             reply = self._request(command)
             if reply is None:
                 if self.attempt is not None:
-                    self._end_attempt()
+                    self._end_attempt("Nano command was not confirmed")
                 self.report("waiting for Nano; command was not confirmed")
             else:
                 print(f"< {reply}", flush=True)
 
     def _connect(self):
         try:
-            nano = NanoDrive(self.host, self.port)
+            nano = NanoDrive(self.host, self.port, self.steering)
+            try:
+                check_dual_drive(nano, self.require_dual)
+            except RuntimeError:
+                nano.close()
+                raise
         except OSError as error:
             with self.lock:
                 if not self.stop.is_set():
@@ -187,20 +262,25 @@ class DriveConsole:
                 if attempt is None:
                     self.stop.wait(POLL_S)
                     continue
+                rejected = False
                 try:
                     with closing(open_rotations(True, attempt.stop)) as rotations:
                         run(rotations, config, attempt, speed_config=speed_config,
                             progress=attempt.progress, deadline=deadline,
                             range_offset_mm=args.range_offset_mm, scan_timing=args.scan_timing,
-                            poses=poses)
+                            poses=poses, provisional=self.provisional)
                     reason = "autonomous scan session ended"
                 except AttemptCancelled:
                     continue
+                except NanoRejected as error:
+                    rejected, reason = True, str(error)
                 except (AutonomyStopped, OSError) as error:
                     reason = str(error)
                 with self.lock:
                     if self.attempt is attempt:
-                        self._end_attempt()
+                        if rejected:
+                            self.auto_requested = False
+                        self._end_attempt(reason)
                         self.report(reason)
                 self.stop.wait(RETRY_S)
         except Exception as error:
@@ -213,7 +293,7 @@ class DriveConsole:
         with self.lock:
             self.stop.set()
             self.auto_requested = False
-            if not self._end_attempt():
+            if not self._end_attempt("console closed"):
                 self._request("IDLE")
             self._disconnect()
 
@@ -275,7 +355,8 @@ class ConsoleScans:
 
 
 def run_console(args, config, speed_config, open_rotations, deadline, poses):
-    console = DriveConsole(args.host, args.nano_port, speed_config)
+    console = DriveConsole(args.host, args.nano_port, speed_config, args.steering, args.provisional,
+                           getattr(args, "dual_speed", False))
     scans = ConsoleScans(open_rotations, console.stop, deadline)
     reader = threading.Thread(target=scans.read, name="console-lidar", daemon=True)
     worker = threading.Thread(target=console.work, name="poweron-autonomy", daemon=True,
@@ -290,6 +371,7 @@ def run_console(args, config, speed_config, open_rotations, deadline, poses):
                 key = keyboard.read(POLL_S)
                 if time.monotonic() >= deadline:
                     break
+                console.service_manual()
                 if key is None:
                     continue
                 if key.lower() in {"", "q", "\x1b"}:

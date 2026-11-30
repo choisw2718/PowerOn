@@ -2,6 +2,7 @@
 
 #include "../hardware/VehicleProfile.h"
 #include <Servo.h>
+#include "FrontBeam.h"
 #include <math.h>
 
 namespace steering {
@@ -42,6 +43,9 @@ constexpr float kEpsilon = 0.001f;
 constexpr float kDegToRad = 0.0174532925f;
 constexpr float kRadToDeg = 57.2957795f;
 
+enum class Mode { None, ServoPair, Beam };
+Mode mode = Mode::None;
+bool outputReady = false;
 Servo leftServo;
 Servo rightServo;
 float steeringRequestedDeg = 0.0f;
@@ -106,6 +110,14 @@ void setServosFromWheelAngles(float leftDeg, float rightDeg) {
 } // namespace
 
 void apply(float centerDeg) {
+  if (!outputReady) return;
+  if (mode == Mode::Beam) {
+    steeringRequestedDeg = centerDeg;
+    outputReady = front_beam::move(centerDeg, steeringCenterDeg);
+    steeringLimited = centerDeg > vehicle_profile::dynamixel::kLeftDeg ||
+                      centerDeg < -vehicle_profile::dynamixel::kRightDeg;
+    return;
+  }
   const float minimum = -steeringCenterLimit(false);
   const float maximum = steeringCenterLimit(true);
   steeringRequestedDeg = centerDeg;
@@ -126,18 +138,71 @@ void apply(float centerDeg) {
   setServosFromWheelAngles(frontLeftSteerDeg, frontRightSteerDeg);
 }
 
-void begin() {
-  leftServo.attach(kLeftServoPin);
-  rightServo.attach(kRightServoPin);
-  apply(0.0f);
+bool select(const char *name, Print &out) {
+  if (mode != Mode::None) {
+    out.println(F("ERR STEERING reconnect to select steering"));
+    return false;
+  }
+  if (strcmp(name, "servo") == 0) {
+    mode = Mode::ServoPair;
+    leftServo.attach(kLeftServoPin);
+    rightServo.attach(kRightServoPin);
+    outputReady = true;
+    apply(0);
+  } else if (strcmp(name, "dynamixel") == 0) {
+    mode = Mode::Beam;
+    outputReady = front_beam::activate(out);
+    if (!outputReady) return false;
+  } else {
+    out.println(F("ERR STEERING expected servo or dynamixel"));
+    return false;
+  }
+  out.print(F("OK STEERING ")); out.println(name);
+  return true;
+}
+
+void release() {
+  if (mode == Mode::ServoPair) {
+    leftServo.detach();
+    rightServo.detach();
+    digitalWrite(kLeftServoPin, LOW);
+    digitalWrite(kRightServoPin, LOW);
+  } else if (mode == Mode::Beam) {
+    front_beam::release();
+  }
+  mode = Mode::None;
+  outputReady = false;
+  steeringCenterDeg = steeringRequestedDeg = 0;
+  steeringLimited = false;
+}
+
+bool ready() { return outputReady; }
+
+bool service() {
+  if (mode != Mode::Beam || !outputReady || front_beam::healthy()) return true;
+  outputReady = false;
+  return false;
 }
 
 float center() { return steeringCenterDeg; }
 
+Telemetry telemetry() {
+  const bool servo = mode == Mode::ServoPair;
+  return {servo ? "servo" : mode == Mode::Beam ? "dynamixel" : "none",
+          outputReady, steeringLimited, steeringRequestedDeg, steeringCenterDeg,
+          servo ? frontLeftSteerDeg : 0.0f, servo ? frontRightSteerDeg : 0.0f,
+          static_cast<uint16_t>(servo ? leftServoUs : 0),
+          static_cast<uint16_t>(servo ? rightServoUs : 0)};
+}
+
 void printStatus(Print &out) {
+  out.print(F(" steering="));
+  out.print(mode == Mode::ServoPair ? "servo" : mode == Mode::Beam ? "dynamixel" : "none");
+  out.print(F(" steering_ready=")); out.print(outputReady);
   out.print(F(" steer_requested=")); out.print(steeringRequestedDeg, 2);
   out.print(F(" steer_center=")); out.print(steeringCenterDeg, 3);
   out.print(F("deg steer_limited=")); out.print(steeringLimited ? 1 : 0);
+  if (mode != Mode::ServoPair) { out.println(); return; }
   out.print(F(" wheel_left_deg=")); out.print(frontLeftSteerDeg, 2);
   out.print(F(" wheel_right_deg=")); out.print(frontRightSteerDeg, 2);
   out.print(F(" servo_us_l=")); out.print(leftServoUs);

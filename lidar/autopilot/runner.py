@@ -25,7 +25,7 @@ from vehicle.wifi.client import DEFAULT_PORT, WifiController
 from lidar.geometry.wheel_odometry import EncoderLog
 
 from .motion.feedback import ActuationMonitor, measure_motion
-from .motion.speed_control import SpeedCommand, SpeedConfig, SpeedController
+from .motion.speed_control import SpeedCommand, SpeedConfig, SpeedController, stopping_distance
 from .planning.continuity import (MAX_LEASE_MS, MAX_PLAN_AGE, UNMEASURED_TARGET_MPS, CommandMotionBound, TrackContinuity,
                                   command_clearance, lease_budget_ms, lease_floor_ms, motion_uncertainty)
 from .planning.wall_track import CorridorMemory, Decision, TrackConfig, plan
@@ -33,9 +33,13 @@ from .planning.wall_track import CorridorMemory, Decision, TrackConfig, plan
 
 MAX_SCAN_SPAN = 0.38
 MIN_SCAN_SPAN = 0.07
+SCAN_GAP_GRACE_S = 0.04
 NANO_RESPONSE_S = 0.24
+COAST_CAPTURE_S = 1.5
+COAST_POLL_S = 0.10
 FIRST_RETRY_S = 0.25
 POSE_WAIT_S = 0.045
+PROVISIONAL_MAX_MPS = 0.15
 
 
 @dataclass
@@ -61,6 +65,10 @@ class DriveProgress:
 
 class AutonomyStopped(RuntimeError):
     """The planner must stop and needs a fresh start before moving again."""
+
+
+class NanoRejected(ConnectionError):
+    """Nano answered the command with an explicit error."""
 
 
 def prepare_scan(frame, track, speed, age, offset, *, poses=None, stationary=False,
@@ -109,6 +117,10 @@ def ordered_sweep(samples):
     return first is not None
 
 
+def usable_rotation(frame):
+    return MIN_SCAN_SPAN <= frame.end - frame.start <= MAX_SCAN_SPAN and ordered_sweep(frame.samples)
+
+
 def live_rotations(chunks, require_fresh, *, deadline=math.inf, stop=None, reader_stop=None,
                    serial_timing=True):
     def read():
@@ -116,7 +128,8 @@ def live_rotations(chunks, require_fresh, *, deadline=math.inf, stop=None, reade
             yield from decode_rotations(chunks, require_fresh, deadline=deadline, serial_timing=serial_timing)
 
     if reader_stop is not None:
-        yield from latest_scans(read(), stop, reader_stop, deadline, gap_grace=0.04 if require_fresh else None)
+        yield from latest_scans(read(), stop, reader_stop, deadline,
+                                gap_grace=SCAN_GAP_GRACE_S if require_fresh else None)
     else:
         yield from read()
 
@@ -149,9 +162,7 @@ def decode_rotations(chunks, require_fresh, *, deadline, serial_timing):
                 skipped_at_start = decoder.skipped_bytes
                 next_rotation_deadline = now + MAX_SCAN_SPAN
                 if completed is not None:
-                    usable = (not require_fresh
-                              or synchronized and MIN_SCAN_SPAN <= completed.end - completed.start <= MAX_SCAN_SPAN
-                              and ordered_sweep(completed.samples))
+                    usable = not require_fresh or synchronized and usable_rotation(completed)
                     drive_data.record_rotation(completed, usable)
                     if usable:
                         accepted, discarded = True, False
@@ -195,19 +206,44 @@ def recorded_rotations(file):
 
 
 class NanoDrive:
-    def __init__(self, host, port):
+    def __init__(self, host, port, steering="servo"):
         try:
             self.controller = WifiController(host, port, connect_timeout=2.0)
         except OSError as error:
             raise ScanInterrupted(f"Nano connection unavailable: {error}") from error
         self.pending = bytearray(self.controller.initial_data)
-
-    def request(self, command, expected, *, prefix=False):
+        self.dual_speed_limit = None
+        self.lidar_telemetry = False
         try:
+            summary = self.request("STATUS", "STATUS ", prefix=True, timeout=2.0)
+            fields = dict(token.split("=", 1) for token in summary.split() if "=" in token)
+            if fields.get("mode") == "encoder_bench":
+                raise RuntimeError("Nano is running the encoder test build. Load the main driving sketch.")
+            if fields.get("mode") == "dual_rear":
+                if fields.get("lidar_speed") != "1":
+                    raise RuntimeError("Nano needs a dual rear firmware build with LIDAR SPEED support.")
+                if fields.get("ready") != "1":
+                    raise RuntimeError("Nano rear drive is locked. Preview works with the provisional profile; "
+                                       "live output needs a calibrated rear profile.")
+                try:
+                    self.dual_speed_limit = float(fields["max_mps"])
+                except (KeyError, ValueError) as error:
+                    raise ConnectionError("Invalid Nano rear speed limit") from error
+                if not math.isfinite(self.dual_speed_limit) or self.dual_speed_limit < 0.001:
+                    raise ConnectionError("Invalid Nano rear speed limit")
+                self.lidar_telemetry = fields.get("lidar_telemetry") == "1"
+            self.request(f"STEERING {steering}", f"OK STEERING {steering}", timeout=3.0)
+        except BaseException:
+            self.close()
+            raise
+
+    def request(self, command, expected, *, prefix=False, timeout=NANO_RESPONSE_S):
+        deadline = time.monotonic() + timeout
+        try:
+            self.controller.socket.settimeout(timeout)
             self.controller.send(command)
         except OSError as error:
             raise ScanInterrupted(f"Nano command transport interrupted: {error}") from error
-        deadline = time.monotonic() + NANO_RESPONSE_S
         while time.monotonic() < deadline:
             while b"\n" in self.pending:
                 line, _, tail = self.pending.partition(b"\n")
@@ -215,10 +251,10 @@ class NanoDrive:
                 reply = line.decode("ascii", errors="replace").strip()
                 if reply == expected or (prefix and reply.startswith(expected)):
                     return reply
-                if reply == "ERR LIDAR lease expired" and expected == "OK LIDAR DRIVE LEASE":
+                if reply == "ERR LIDAR lease expired" and command.startswith(("LIDAR DRIVE ", "LIDAR SPEED ")):
                     raise ScanInterrupted("Lidar command window expired before the fresh scan arrived")
                 if reply.startswith("ERR"):
-                    raise ConnectionError(reply)
+                    raise NanoRejected(reply)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -239,27 +275,68 @@ class NanoDrive:
         self.controller.close_safely()
 
 
-def renew_drive(nano, pwm, steer, lease_ms, progress):
+def renew_drive(nano, pwm, steer, lease_ms, progress, *, target_speed=0.0, clock=None):
+    clock = time.monotonic if clock is None else clock
+    limit = getattr(nano, "dual_speed_limit", None)
+    sample = limit is not None and getattr(nano, "lidar_telemetry", False) and drive_data.recording()
+    if limit is None:
+        command = f"LIDAR DRIVE {pwm:.2f} {steer:.2f} {lease_ms}"
+        expected = "OK LIDAR DRIVE LEASE"
+        powered = pwm > 0
+    else:
+        # PWM=0 conveys the planner's explicit coast request even if it kept a speed target.
+        mmps = math.floor(min(target_speed, limit) * 1000) if pwm > 0 else 0
+        command = f"LIDAR SPEED {mmps / 1000:.3f} {steer:.2f} {lease_ms}"
+        expected = "OK LIDAR SPEED LEASE"
+        powered = mmps > 0
     with progress.guard if progress is not None else nullcontext():
-        if progress is not None and pwm > 0:
+        if progress is not None and powered:
             # A lost ACK does not mean the Nano missed the command.
-            possible_end = time.monotonic() + NANO_RESPONSE_S + lease_ms / 1000
+            possible_end = clock() + NANO_RESPONSE_S + lease_ms / 1000
             progress.lease_ends_at = max(progress.lease_ends_at or 0.0, possible_end)
-        nano.request(f"LIDAR DRIVE {pwm:.2f} {steer:.2f} {lease_ms}", "OK LIDAR DRIVE LEASE")
-        stamp = time.monotonic()
+        if sample:
+            nano.request(command + " T", expected + " sample_us=", prefix=True)
+        else:
+            nano.request(command, expected)
+        stamp = clock()
         if progress is not None:
-            if pwm > 0:
+            if powered:
                 progress.lease_ends_at = stamp + lease_ms / 1000
             elif progress.lease_ends_at is not None:
                 progress.lease_ends_at = min(progress.lease_ends_at, stamp)
         return stamp
 
 
+def stop_and_capture(nano, progress, reason):
+    try:
+        nano.request("LIDAR STOP", "OK LIDAR STOP")
+    except OSError as error:
+        drive_data.event("lidar_stop", confirmed=False, reason=reason, error=str(error))
+        return
+    stopped_at = time.monotonic()
+    progress.lease_ends_at = min(progress.lease_ends_at, stopped_at)
+    drive_data.event("lidar_stop", confirmed=True, reason=reason)
+    if not getattr(nano, "lidar_telemetry", False) or not drive_data.recording():
+        return
+    until = stopped_at + COAST_CAPTURE_S
+    while (start := time.monotonic()) < until:
+        try:
+            nano.request("TELEMETRY", "TELEMETRY ", prefix=True, timeout=min(NANO_RESPONSE_S, until - start))
+        except OSError as error:
+            drive_data.event("telemetry_paused", reason=str(error))
+            break
+        remaining = min(start + COAST_POLL_S, until) - time.monotonic()
+        if remaining > 0:
+            time.sleep(remaining)
+
+
 def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
         progress=None, deadline=math.inf, range_offset_mm=0.0, scan_timing=False,
-        poses=None, stationary_preview=False):
+        poses=None, stationary_preview=False, provisional=False, clock=None, record_event=None, verbose=True):
+    clock = time.monotonic if clock is None else clock
+    record_event = drive_data.event if record_event is None else record_event
     if seconds:
-        deadline = min(deadline, time.monotonic() + seconds)
+        deadline = min(deadline, clock() + seconds)
     previous_steer = 0.0
     saw_scan = False
     saw_plan = False
@@ -273,30 +350,31 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
     continuity = TrackContinuity()
     motion_bound = CommandMotionBound(speed_config)
     for frame in rotations:
-        if time.monotonic() >= deadline:
+        if clock() >= deadline:
             return
         if frame is OVERDUE_SCAN:
             continuity.start_scans = 0
             if nano is not None and armed:
-                now = time.monotonic()
+                now = clock()
                 continuity.wait(now, "scan delivery overdue")
                 speed.update(Decision(), config, 0)
                 previous_frame = None
                 lease = max(1, int(min(MAX_LEASE_MS, (deadline - now) * 1000)))
-                stamp = renew_drive(nano, 0.0, held_steer, lease, progress)
+                stamp = renew_drive(nano, 0.0, held_steer, lease, progress, clock=clock)
                 motion_bound.applied(False, stamp)
-                drive_data.event("scan_gap", action="coast", steer_deg=held_steer)
+                record_event("scan_gap", action="coast", steer_deg=held_steer)
             continue
         saw_scan = True
         period = max(0.0, frame.end - frame.start)
-        plan_age = period + (max(0.0, time.monotonic() - frame.end) if nano else 0.0)
+        plan_age = period + (max(0.0, clock() - frame.end) if nano else 0.0)
         stationary = (nano is None and stationary_preview) or (nano is not None and not driving)
         pose_missing = False
         try:
             samples, geometry, uncertainty, motion_mode = prepare_scan(
                 frame, config, speed_config, plan_age, range_offset_mm, poses=poses,
                 stationary=stationary, deadline=deadline,
-                speed_bound=motion_bound.maximum(frame.start, time.monotonic()) if nano is not None else None)
+                speed_bound=(motion_bound.maximum(frame.start, clock())
+                             if nano is not None and not provisional else None))
         except PoseUnavailable as error:
             if nano is not None and driving and poses is not None and frame.end > frame.start:
                 samples, geometry, uncertainty, _ = prepare_scan(
@@ -309,10 +387,11 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
                 speed = SpeedController(speed_config)
                 actuation = ActuationMonitor(speed_config)
                 previous_steer, previous_frame = 0.0, None
-                print(f"motion unavailable: {error} PWM=  0.0% motion=unavailable", flush=True)
+                if verbose:
+                    print(f"motion unavailable: {error} PWM=  0.0% motion=unavailable", flush=True)
                 continue
         if nano is not None:
-            plan_age = period + max(0.0, time.monotonic() - frame.end)
+            plan_age = period + max(0.0, clock() - frame.end)
         feedback = (measure_motion(poses.times, poses.poses, frame.end)
                     if poses is not None and not pose_missing else None)
         speed_cap = UNMEASURED_TARGET_MPS if feedback is None and not stationary_preview else math.inf
@@ -325,7 +404,7 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
         else:
             reference = frame.end if feedback is not None else frame.start
             command_distance = (command_clearance(reference, config, speed_config,
-                                                  time.monotonic() if nano is not None else frame.end,
+                                                  clock() if nano is not None else frame.end,
                                                   lease_floor_ms(period), feedback)
                                 if nano is not None or config.prefer_corner_clearance else 0.0)
             sensor_pose = None
@@ -341,15 +420,15 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
         saw_plan = True
         lease_ms = 0
         bridge = False
-        checked_at = time.monotonic()
+        checked_at = clock()
         lease_floor = lease_floor_ms(period)
         if nano is not None:
             gate = continuity.gate(result, samples, config, speed_config, frame.start, frame.end,
                                    checked_at, driving=driving, geometry=geometry, motion=uncertainty,
                                    steering=steering, feedback=feedback, issue=issue, deadline=deadline)
             result, lease_ms, bridge = gate.route, gate.lease_ms, gate.bridged
-            drive_data.event("drive_gate", scan_end=frame.end, action=gate.action, reason=result.reason,
-                             lease_ms=lease_ms, bridged=bridge)
+            record_event("drive_gate", scan_end=frame.end, action=gate.action, reason=result.reason,
+                         clear_m=result.clear_m, lease_ms=lease_ms, bridged=bridge)
             if gate.action == "stale":
                 raise TimeoutError(f"Stopped: {result.reason}")
             if gate.action == "stop":
@@ -365,8 +444,10 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
                 speed.update(Decision(), config, 0)
                 previous_frame = None
                 if armed:
-                    print(f"Waiting for fresh clearance: {result.reason} PWM=0%", flush=True)
-                    stamp = renew_drive(nano, 0.0, held_steer, int(min(MAX_LEASE_MS, until_deadline)), progress)
+                    if verbose:
+                        print(f"Waiting for fresh clearance: {result.reason} PWM=0%", flush=True)
+                    stamp = renew_drive(nano, 0.0, held_steer, int(min(MAX_LEASE_MS, until_deadline)), progress,
+                                        clock=clock)
                     motion_bound.applied(False, stamp)
                     if feedback is not None:
                         actuation.record(held_steer, SpeedCommand(0.0, 0.0, "coast"), feedback, stamp)
@@ -379,9 +460,9 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
         demand = speed.update(result, config, interval, scan_age=plan_age, speed_cap=speed_cap,
                               feedback=feedback)
         if drive_data.recording():
-            drive_data.event("plan", scan_end=frame.end, age_s=plan_age, motion_mode=motion_mode,
-                             command=asdict(demand), decision=asdict(result), lease_ms=lease_ms,
-                             feedback=asdict(feedback) if feedback else None)
+            record_event("plan", scan_end=frame.end, age_s=plan_age, motion_mode=motion_mode,
+                         command=asdict(demand), decision=asdict(result), lease_ms=lease_ms,
+                         feedback=asdict(feedback) if feedback else None)
         walls = (f" left={result.left_m:.2f}m right={result.right_m:.2f}m"
                  if result.left_m is not None and result.speed_scale == 1.0 else "")
         timing = ""
@@ -401,21 +482,22 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
                 timing += f" actual_steer={feedback.steer_deg:+.1f}deg"
         if issue:
             timing += f" response={issue}"
-        print(f"{result.reason:28s} PWM={demand.pwm:5.1f}% steer={result.steer:+5.1f}deg"
-              f" target={demand.speed:.2f}m/s {demand.phase}"
-              f" clear={result.clear_m:.2f}m motion={motion_mode}{walls}{timing}", flush=True)
+        if verbose:
+            print(f"{result.reason:28s} PWM={demand.pwm:5.1f}% steer={result.steer:+5.1f}deg"
+                  f" target={demand.speed:.2f}m/s {demand.phase}"
+                  f" clear={result.clear_m:.2f}m motion={motion_mode}{walls}{timing}", flush=True)
         if nano is None:
             continue
         if demand.speed <= 0:
             raise AutonomyStopped("Stopped: no forward speed target")
         if not armed:
-            if time.monotonic() - frame.end > MAX_PLAN_AGE:
+            if clock() - frame.end > MAX_PLAN_AGE:
                 raise TimeoutError("Stopped: lidar plan expired")
             nano.request("LIDAR START", "OK LIDAR START")
             armed = True
-            if time.monotonic() - frame.end > MAX_PLAN_AGE:
+            if clock() - frame.end > MAX_PLAN_AGE:
                 raise TimeoutError("Stopped: lidar plan expired during arming")
-        now = time.monotonic()
+        now = clock()
         lease_ms = math.floor(lease_ms - max(0.0, now - checked_at) * 1000)
         if lease_ms < lease_floor or (not bridge and now - frame.end > MAX_PLAN_AGE):
             continuity.wait(now)
@@ -423,12 +505,14 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
             previous_frame = None
             if deadline > now:
                 stamp = renew_drive(nano, 0.0, held_steer,
-                                    int(min(MAX_LEASE_MS, max(1, (deadline - now) * 1000))), progress)
+                                    int(min(MAX_LEASE_MS, max(1, (deadline - now) * 1000))), progress,
+                                    clock=clock)
                 motion_bound.applied(False, stamp)
                 if feedback is not None:
                     actuation.record(held_steer, SpeedCommand(0.0, 0.0, "coast"), feedback, stamp)
             continue
-        stamp = renew_drive(nano, demand.pwm, result.steer, lease_ms, progress)
+        stamp = renew_drive(nano, demand.pwm, result.steer, lease_ms, progress,
+                            target_speed=demand.speed, clock=clock)
         motion_bound.applied(demand.pwm > 0, now if demand.pwm > 0 else stamp)
         driving = True
         previous_steer = held_steer = result.steer
@@ -437,7 +521,7 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
             continuity.remember(result, reference, frame.end)
         if feedback is not None:
             actuation.record(result.steer, demand, feedback, stamp)
-    if time.monotonic() < deadline:
+    if clock() < deadline:
         if nano is not None and not saw_plan:
             raise AutonomyStopped("Stopped: no usable rotations")
         if not saw_scan:
@@ -446,8 +530,33 @@ def run(rotations, config, nano, seconds=0.0, speed_config=SpeedConfig(), *,
             raise ValueError("No rotations had matching motion data")
 
 
+def derive_trial_settings(parser, args):
+    if args.turn_diameters is not None:
+        if args.min_turn_radius is not None:
+            parser.error("choose --turn-diameters or --min-turn-radius")
+        if not all(math.isfinite(d) and d > 0 for d in args.turn_diameters):
+            parser.error("--turn-diameters needs two finite positive rear-axle path diameters (m)")
+        args.min_turn_radius = max(args.turn_diameters) / 2
+    if args.corner_speed is not None:
+        if args.lateral_accel is not None or args.min_turn_radius is None or args.min_turn_radius <= 0:
+            parser.error("--corner-speed needs the tested turning radius and replaces --lateral-accel")
+        if not math.isfinite(args.corner_speed) or not 0 < args.corner_speed <= (args.max_speed or 0):
+            parser.error("--corner-speed must be positive and at most the supplied --max-speed")
+        args.lateral_accel = args.corner_speed * args.corner_speed / args.min_turn_radius
+    if args.coast_distance is not None:
+        if (args.stop_distance is not None or args.max_speed is None or not 0.05 <= args.max_speed <= 2.0
+                or args.delay_ms is None
+                or args.deceleration is None or args.deceleration <= 0):
+            parser.error("--coast-distance replaces --stop-distance and needs --max-speed, --delay-ms and --deceleration")
+        if not math.isfinite(args.coast_distance) or args.coast_distance <= 0:
+            parser.error("--coast-distance must be the positive distance from output cut to rest (m)")
+        delay = args.delay_ms / 1000
+        args.stop_distance = max(0.20, args.max_speed * delay + args.coast_distance,
+                                 stopping_distance(args.max_speed, args.deceleration, delay))
+
+
 def parse_args():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, fromfile_prefix_chars="@")
     drive_data.add_arguments(parser)
     lidar = PARAMETERS["lidar"]
     motion_defaults = SpeedConfig()
@@ -457,8 +566,24 @@ def parse_args():
     source.add_argument("--ssh", help="Preview-only lidar source, e.g. user@andrea.local")
     parser.add_argument("--port", help="Lidar USB port on the host with the sensor (default /dev/ttyUSB0)")
     parser.add_argument("--drive", action="store_true", help="Enable live commands to Nano")
+    parser.add_argument("--dual-speed", action="store_true",
+                        help="Use dual rear speed commands and planner PWM defaults. Requires a speed-capable Nano for live output.")
+    parser.add_argument("--turn-diameters", type=float, nargs=2, metavar=("LEFT_M", "RIGHT_M"),
+                        help="Observed rear axle midpoint circle diameters at the usable steering limits")
+    parser.add_argument("--corner-speed", type=float,
+                        help="Conservative ground speed verified on both measured circles (m/s)")
+    parser.add_argument("--coast-distance", type=float,
+                        help="Longest output-cut-to-rest travel at the tested maximum speed (m)")
+    parser.add_argument("--replay-drive", action="store_true",
+                        help="Run the live drive checks on --csv or --session and emit a JSON command timeline")
+    parser.add_argument("--replay-delay-ms", type=float,
+                        help="Add a fixed scan delivery delay in the offline drive replay")
+    parser.add_argument("--provisional", action="store_true",
+                        help="Use low-speed planner defaults for unmeasured geometry and dynamics. "
+                             "Live use needs a calibrated dual rear Nano.")
     parser.add_argument("--interactive", action="store_true",
                         help="Use keyboard manual/autonomous switching with --drive")
+    parser.add_argument("--steering", choices=("servo", "dynamixel"), default="servo")
     parser.add_argument("--host", help="Nano IPv4 address for --drive")
     parser.add_argument("--nano-port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--seconds", type=float, default=0.0, help="Limit runtime; 0 runs until stopped")
@@ -496,7 +621,7 @@ def parse_args():
         "max_speed": ((0.05, 2.0), "Measured speed at maximum PWM (m/s)"),
         "acceleration": ((0.05, 5.0), "Longitudinal acceleration limit (m/s²)"),
         "deceleration": ((0.05, 5.0), "Measured coasting deceleration (m/s²)"),
-        "lateral_accel": ((0.05, 5.0), "Allowed lateral acceleration for corners (m/s²)"),
+        "lateral_accel": ((0.0, 5.0), "Positive allowed lateral acceleration for corners (m/s²)"),
         "delay_ms": ((0, 1500), "Conservative sensing and actuation delay (ms)"),
         "deadband_pwm": ((0, 64), "PWM threshold below which the vehicle cannot move"),
     }
@@ -504,6 +629,14 @@ def parse_args():
     for name, (_, help_text) in all_limits.items():
         parser.add_argument("--" + name.replace("_", "-"), type=float, help=help_text)
     args = parser.parse_args()
+    derive_trial_settings(parser, args)
+    if args.lateral_accel == 0:
+        parser.error("lateral-accel must be positive")
+    if args.dual_speed:
+        if args.pwm is None:
+            args.pwm = lidar["preview_pwm_pct"]
+        if args.deadband_pwm is None:
+            args.deadband_pwm = 0.0
     if not 0 <= args.steering_delay_ms <= 1000 or not 5 <= args.steering_rate_deg_s <= 1000:
         parser.error("invalid steering delay or steering rate")
     if not 0 <= args.propulsion_delay_ms <= 1000:
@@ -516,15 +649,20 @@ def parse_args():
         parser.error("--port cannot be used with replay")
     if (args.pose_csv or args.encoder_csv) and args.ssh:
         parser.error("Motion feedback needs local USB or CSV replay with a shared time base")
-    if args.stationary_preview and args.drive:
-        parser.error("--stationary-preview cannot be used with --drive")
+    if args.stationary_preview and (args.drive or args.replay_drive):
+        parser.error("--stationary-preview is for preview without drive checks")
+    if args.replay_drive and (not (args.csv or args.session) or args.drive or args.host):
+        parser.error("--replay-drive needs --csv or --session and cannot open a live drive connection")
+    if args.replay_delay_ms is not None and (not args.replay_drive or
+                                              not math.isfinite(args.replay_delay_ms) or args.replay_delay_ms < 0):
+        parser.error("--replay-delay-ms needs --replay-drive and a finite nonnegative delay")
     if args.interactive and not args.drive:
-        parser.error("--interactive requires --drive and its measured vehicle settings")
+        parser.error("--interactive requires --drive")
     if args.drive:
         if args.csv or args.session or args.ssh or not args.host:
             parser.error("--drive needs a local USB lidar and --host; CSV and SSH are preview-only")
         missing = ["--" + name.replace("_", "-") for name in all_limits if getattr(args, name) is None]
-        if missing:
+        if missing and not args.provisional:
             parser.error("--drive needs measured settings: " + ", ".join(missing))
     settings = {}
     for name, ((low, high), _) in all_limits.items():
@@ -533,6 +671,12 @@ def parse_args():
             if not low <= value <= high:
                 parser.error(f"{name.replace('_', '-')} must be between {low} and {high}")
             settings[name] = value
+    if args.provisional:
+        # Leave extra room for the untuned vehicle model and use a fixed low-speed ceiling.
+        for name, value in dict(width=0.28, front=0.18, rear=0.18, min_turn_radius=0.30,
+                                deceleration=0.25, delay_ms=300).items():
+            settings.setdefault(name, value)
+        settings["max_speed"] = min(settings.get("max_speed", PROVISIONAL_MAX_MPS), PROVISIONAL_MAX_MPS)
     if not 1 <= args.nano_port <= 65535 or not math.isfinite(args.seconds) or args.seconds < 0:
         parser.error("invalid Nano port or duration")
     if not math.isfinite(args.wheelbase) or args.wheelbase <= 0:
@@ -540,19 +684,27 @@ def parse_args():
     config = TrackConfig(wheelbase=args.wheelbase, prefer_corner_clearance=args.planner in ("clearance", "route"),
                          follow_route=args.planner == "route",
                          **{name: settings[name] for name in limits if name in settings})
+    speed_error = args.speed_error_mps
+    if speed_error is None:
+        speed_error = (settings.get("max_speed", motion_defaults.max_speed) if args.drive or args.replay_drive
+                       else motion_defaults.speed_error_mps)
     speed_config = SpeedConfig(steering_delay_ms=args.steering_delay_ms,
                                steering_rate_deg_s=args.steering_rate_deg_s,
                                propulsion_delay_ms=args.propulsion_delay_ms,
-                               speed_error_mps=(args.speed_error_mps if args.speed_error_mps is not None
-                                                else args.max_speed if args.drive else motion_defaults.speed_error_mps),
+                               speed_error_mps=speed_error,
                                **{name: settings[name] for name in speed_limits if name in settings})
     if speed_config.deadband_pwm >= config.pwm:
         parser.error("deadband-pwm must be less than pwm")
-    if args.drive and (config.sensor_ahead > config.wheelbase
-                       or config.rear < config.sensor_ahead
-                       or config.front < config.wheelbase - config.sensor_ahead):
-        parser.error("measured body extents must contain both axles and the sensor must be between them")
+    if (args.drive or args.replay_drive) and (config.sensor_ahead > config.wheelbase
+                                              or config.rear < config.sensor_ahead
+                                              or config.front < config.wheelbase - config.sensor_ahead):
+        parser.error("body extents must contain both axles and the sensor must be between them")
     return args, config, speed_config
+
+
+def check_dual_drive(nano, required):
+    if required and getattr(nano, "dual_speed_limit", None) is None:
+        raise RuntimeError("This drive configuration requires dual rear speed control")
 
 
 def run_driving(args, config, speed_config, open_rotations, deadline, poses=None):
@@ -560,6 +712,7 @@ def run_driving(args, config, speed_config, open_rotations, deadline, poses=None
     retry_delay = FIRST_RETRY_S
     offset = getattr(args, "range_offset_mm", 0.0)
     scan_timing = getattr(args, "scan_timing", False)
+    provisional = getattr(args, "provisional", False)
     while time.monotonic() < deadline:
         progress = DriveProgress()
         try:
@@ -574,24 +727,31 @@ def run_driving(args, config, speed_config, open_rotations, deadline, poses=None
                     route = plan(samples, config, geometry=geometry, motion=motion)
                     if route.pwm <= 0:
                         raise RuntimeError(f"Stopped after lidar recovery: {route.reason}")
-                with closing(NanoDrive(args.host, args.nano_port)) as nano:
+                with closing(NanoDrive(args.host, args.nano_port, args.steering)) as nano:
+                    check_dual_drive(nano, provisional or getattr(args, "dual_speed", False))
+                    stop_reason = "run complete"
                     try:
                         run(rotations, config, nano, speed_config=speed_config,
                             progress=progress, deadline=deadline,
-                            range_offset_mm=offset, scan_timing=scan_timing, poses=poses)
-                    except ScanInterrupted:
-                        if progress.lease_ends_at is not None:
-                            now = time.monotonic()
-                            coast_time = speed_config.max_speed / speed_config.deceleration
-                            hold = max(0.0, progress.lease_ends_at - now)
-                            print(f"Lidar interrupted. Last command has at most {hold:.2f}s left. "
-                                  "Waiting for motor coast before recovery.", flush=True)
-                            wait = max(0.0, min(deadline, progress.lease_ends_at + coast_time) - now)
-                            time.sleep(wait)
+                            range_offset_mm=offset, scan_timing=scan_timing, poses=poses,
+                            provisional=provisional)
+                    except (Exception, KeyboardInterrupt) as error:
+                        stop_reason = str(error) or type(error).__name__
                         raise
+                    finally:
+                        if progress.lease_ends_at is not None:
+                            stop_and_capture(nano, progress, stop_reason)
             return
         except ScanInterrupted as error:
             if progress.lease_ends_at is not None:
+                now = time.monotonic()
+                coast_time = speed_config.max_speed / speed_config.deceleration
+                hold = max(0.0, progress.lease_ends_at - now)
+                print(f"Lidar interrupted. Last command has at most {hold:.2f}s left. "
+                      "Waiting for motor coast before recovery.", flush=True)
+                wait = max(0.0, min(deadline, progress.lease_ends_at + coast_time) - now)
+                if wait:
+                    time.sleep(wait)
                 recovering = True
                 retry_delay = FIRST_RETRY_S
             if not recovering:
@@ -657,8 +817,10 @@ def run_live(args, config, speed_config, poses=None):
 
 def main():
     args, config, speed_config = parse_args()
-    if not args.drive:
+    if not (args.drive or args.replay_drive):
         print("PREVIEW: only calculates commands; no connection to Nano")
+    if args.provisional and not args.replay_drive:
+        print(f"Provisional planner profile: target capped at {speed_config.max_speed:.2f} m/s")
     try:
         with ExitStack() as stack:
             replay = args.csv or args.session
@@ -677,6 +839,7 @@ def main():
             if not replay:
                 mode = "lidar-interactive" if args.interactive else "lidar-auto" if args.drive else "lidar-preview"
                 settings = dict(track=asdict(config), speed=asdict(speed_config),
+                                provisional=args.provisional, dual_speed=args.dual_speed,
                                 range_offset_mm=args.range_offset_mm, stationary_preview=args.stationary_preview,
                                 motion_source="encoder" if args.encoder_csv else "pose" if args.pose_csv else "none",
                                 scan_source="ssh" if args.ssh else "local")
@@ -684,17 +847,25 @@ def main():
                 return drive_data.finish(run_live(args, config, speed_config, poses))
             if args.session:
                 capture = stack.enter_context((args.session / "scans.jsonl").open(encoding="utf-8"))
-                rotations = session_rotations(capture)
             else:
                 capture = stack.enter_context(open(args.csv, newline="", encoding="utf-8-sig"))
-                rotations = recorded_rotations(capture)
+            if args.replay_drive:
+                from .replay import replay_capture
+
+                report = replay_capture(capture, args, config, speed_config, poses)
+                print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+                return 0
+            rotations = session_rotations(capture) if args.session else recorded_rotations(capture)
             run(rotations, config, None, args.seconds, speed_config,
                 range_offset_mm=args.range_offset_mm, scan_timing=args.scan_timing, poses=poses,
                 stationary_preview=args.stationary_preview)
     except KeyboardInterrupt:
+        if args.replay_drive:
+            print("Stopped by operator", file=sys.stderr)
+            return 130
         print("Stopped by operator")
     except (OSError, RuntimeError, ValueError, KeyError) as error:
-        print(f"Stopped: {error}")
+        print(f"Stopped: {error}", file=sys.stderr if args.replay_drive else sys.stdout)
         return 1
     return 0
 
@@ -713,8 +884,12 @@ def session_rows(stream):
 def session_rotations(capture):
     for row in session_rows(capture):
         if row.get("type") == "scan" and row.get("usable", True):
-            yield Rotation(row["start"], row["end"], row["samples"], row.get("sample_times"),
-                           row.get("timing_source", "angle-estimate"))
+            yield rotation_from_row(row)
+
+
+def rotation_from_row(row):
+    return Rotation(row["start"], row["end"], row["samples"], row.get("sample_times"),
+                    row.get("timing_source", "angle-estimate"))
 
 
 def recorded_session_motion(folder, stack):

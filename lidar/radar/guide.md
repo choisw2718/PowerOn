@@ -22,14 +22,14 @@
 
 ### USB 및 SSH 연결 옵션
 
-RPLIDAR A1M8-R5가 Raspberry Pi에 연결되어 있으면 Windows에서 `lidar-radar.cmd`를 더블 클릭하고 Pi 계정 비밀번호를 입력합니다. 기본 SSH 주소는 `user@andrea.local`이고 Pi의 USB 포트는 `/dev/ttyUSB0`입니다. Pi의 시리얼 수집기는 레이더를 실행할 때 SSH 세션에서 시작됩니다.
+RPLIDAR A1M8-R5가 Raspberry Pi에 연결되어 있으면 Windows에서 `lidar-radar.cmd`를 더블 클릭하고 Pi 계정 비밀번호를 입력합니다. 기본 SSH 주소는 `user@192.168.50.61`이고 Pi의 USB 포트는 `/dev/ttyUSB0`입니다. Pi의 시리얼 수집기는 레이더를 실행할 때 SSH 세션에서 시작됩니다.
 
-- 새 PC에서는 PowerShell에서 `ssh user@andrea.local`로 먼저 접속해 Pi의 SSH 키를 확인합니다. 이름이 검색되지 않으면 레이더의 **SSH 주소**에 `user@<Pi IP>`를 입력하고, 해당 IP의 SSH 키도 먼저 확인합니다.
+- 새 PC에서는 PowerShell에서 `ssh user@192.168.50.61`로 먼저 접속해 Pi의 SSH 키를 확인합니다. Pi의 IP가 바뀌면 새 IP의 SSH 키를 확인하고 레이더의 **SSH 주소**에 `user@<Pi IP>`를 입력합니다.
 - Windows USB에 직접 연결했을 때 CP2102 포트가 한 개면 자동 선택합니다. 포트가 비어 있거나 다르면 **PC USB**를 선택하고 `COM19`처럼 입력합니다. 같은 포트를 사용하는 프로그램은 종료한 뒤 **시작**을 누릅니다.
 - 녹색 점은 최근 1초 동안의 유효 거리 반환입니다. 각도 0°는 화면 위이고, 증가 방향은 시계 방향입니다. 실제 차량 전방과의 대응은 확인하지 않았습니다.
 - 표시 반경은 1/2/4/8/12 m 중 선택합니다. **정지** 또는 창 닫기로 스캔을 중단하고 USB 포트를 해제합니다. 스캔 CSV가 필요하면 별도로 수집합니다.
 
-저장소 루트에서 `python -m lidar.radar --ssh user@andrea.local` 또는 `python -m lidar.radar --port COM19`로도 실행할 수 있습니다.
+저장소 루트에서 `python -m lidar.radar --ssh user@192.168.50.61` 또는 `python -m lidar.radar --port COM19`로도 실행할 수 있습니다.
 
 ### 작업 종료
 

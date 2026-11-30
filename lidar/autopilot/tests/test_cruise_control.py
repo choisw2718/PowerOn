@@ -82,6 +82,15 @@ class CruiseControlTest(unittest.TestCase):
             stuck = controller.update(limited, self.track, 0.16, feedback=measured)
         self.assertEqual(stuck.pwm, 0)
 
+    def test_bridged_route_cannot_reuse_bilateral_speed_evidence(self):
+        settings = SpeedConfig()
+        gate = TrackContinuity()
+        gate.remember(replace(self.clear, bilateral_length=0.8), 1.0, 1.0)
+        route, lease = gate.assess([], self.track, settings, 1.05, feedback=MotionFeedback(0.25, 0))
+        self.assertGreater(lease, 0)
+        self.assertEqual(route.bilateral_length, 0.0)
+        self.assertLess(route.speed_scale, 1.0)
+
     def test_overspeed_coasts_first_and_preserves_hard_stops(self):
         settings = SpeedConfig()
         monitor = ActuationMonitor(settings)

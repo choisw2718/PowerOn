@@ -63,3 +63,5 @@ steering_cal=ackermann-body2-v4 neutral_us_d5=1597 neutral_us_d6=1416 direction_
 업로드 후에는 모터를 정지한 상태에서 중앙과 작은 각도부터 확인하고, +10/+20/+30° 및 반대 방향에서 실제 바퀴 방향이 위 목표에 맞는지 비교합니다. 계속 끌리면 실제 축 위치와 바퀴 각도를 측정해 채널 대응·각도당 펄스를 보정해야 합니다. 중립 정렬만으로 큰 각도의 정확성까지 확인되지는 않습니다.
 
 [펌웨어 업로드 안내](upload.ko.md) · [SHARP 센서 배선과 보정](../sensor_monitor/guide.ko.md)
+
+중앙 다이나믹셀 앞빔은 D0/RX, D1/TX, A3/DIR로 3.3 V 호환 반이중 어댑터에 연결한다. [모델별 버스와 보정](../../hardware/components/steering.ko.md)

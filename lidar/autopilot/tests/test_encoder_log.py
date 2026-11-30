@@ -39,6 +39,16 @@ class EncoderLogTest(unittest.TestCase):
             self.assertAlmostEqual(pose.x, radius * math.sin(angle))
             self.assertAlmostEqual(pose.y, direction * radius * (1 - math.cos(angle)))
 
+    def test_forward_roll_replaces_both_wheels_legacy_scales(self):
+        measured = dict(self.calibration, straight_distance_m=0.6,
+                        left_straight_counts=-1200, right_straight_counts=600)
+        log = EncoderLog(self.stream("0,0,0\n0.05,-20,10\n"), measured)
+        _, poses = log.window(0, 0.05)
+        self.assertAlmostEqual(poses[-1].x, 0.010)
+        self.assertAlmostEqual(poses[-1].yaw, 0)
+        with self.assertRaises(ValueError):
+            EncoderLog(self.stream(""), dict(measured, right_straight_counts=0))
+
     def test_missing_calibration_discontinuous_count_and_time_gap(self):
         with self.assertRaises(ValueError):
             EncoderLog(self.stream(""), {**self.calibration, "rear_track_m": 0})

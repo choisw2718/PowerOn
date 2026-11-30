@@ -62,9 +62,13 @@ def source_versions(root, archive, mode):
     sources = [root / "hardware/__init__.py", root / "vehicle/__init__.py",
                root / "vehicle/wifi/client.py", root / "vehicle/manual_control/keyboard.py"]
     sources.extend(root / n for n in ("vehicle/drive_data/__init__.py", "vehicle/drive_data/transfer.py",
-                                      "vehicle/drive_data/__main__.py", "lidar/acquisition/ssh.py",
+                                      "vehicle/drive_data/__main__.py", "vehicle/drive_data/analysis.py",
+                                      "lidar/acquisition/ssh.py",
                                       "lidar/acquisition/serial_scan.py", "lidar/acquisition/latest_scan.py",
                                       "lidar/autopilot/runner.py", "lidar/geometry/scan_geometry.py"))
+    if mode == "encoder-calibration":
+        sources.extend(root / name for name in ("vehicle/manual_control/calibration.py",
+                                                "hardware/generate_firmware_profile.py"))
     if mode.startswith("lidar"):
         for pattern in ("lidar/autopilot/interactive.py",
                         "lidar/autopilot/planning/wall_track.py", "lidar/autopilot/planning/continuity.py",
@@ -83,6 +87,11 @@ def source_versions(root, archive, mode):
         sources.extend(root / name for name in ("vehicle/__main__.py", "vehicle/manual_control/rear_drive.py",
                                                 "vehicle/sensor_monitor/monitor.py",
                                                 "vehicle/ir_wall_following/preview.py", "vehicle/wifi/discovery.py"))
+        sketch = root / "vehicle/firmware/PowerOnNano"
+        sources.append(sketch / "PowerOnNano.ino")
+        for extension in ("*.cpp", "*.h"):
+            sources.extend(path for path in (sketch / "src").rglob(extension)
+                           if "secret" not in path.name.lower())
     hashes = {}
     with (zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) if archive else nullcontext()) as output:
         for path in sorted(set(sources)):

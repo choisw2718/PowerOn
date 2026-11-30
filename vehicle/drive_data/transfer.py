@@ -14,7 +14,7 @@ import time
 from . import event, file_digest, RUN_ID, PAYLOADS
 
 
-DEFAULT_PI = "user@andrea.local"
+DEFAULT_PI = "user@192.168.50.61"
 DEFAULT_REMOTE = "poweron-lidar/주행 데이터"
 
 
@@ -131,6 +131,6 @@ def notebook_capture(args):
 
 def add_notebook_arguments(parser):
     parser.add_argument("--lidar-ssh", default=os.environ.get("POWERON_LIDAR_SSH", DEFAULT_PI if os.name == "nt" else ""),
-                        help="Pi for parallel lidar capture and drive data collection, e.g. user@andrea.local")
+                        help="Pi account and address for parallel lidar capture and drive data collection (user@host)")
     parser.add_argument("--lidar-port", default="/dev/ttyUSB0")
     parser.add_argument("--pi-data-root", default=DEFAULT_REMOTE)

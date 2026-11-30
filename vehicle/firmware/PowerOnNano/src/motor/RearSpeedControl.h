@@ -32,6 +32,11 @@ inline int8_t quadratureStep(uint8_t previous, uint8_t next) {
   return steps[4 * previous + next];
 }
 
+inline int32_t signedCount(uint32_t count) {
+  if (count <= INT32_MAX) return static_cast<int32_t>(count);
+  return -1 - static_cast<int32_t>(UINT32_MAX - count);
+}
+
 struct SpeedPI {
   float integral = 0.0f;
 

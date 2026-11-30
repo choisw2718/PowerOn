@@ -32,7 +32,7 @@ void service(uint32_t now) {
   if (driveArmed && now - lastCommandMs >= leaseMs) {
     driveArmed = false;
     leaseExpired = true;
-    motor::stop();
+    motor::stop("lidar_lease_expired");
   }
 }
 } // namespace lidar_drive

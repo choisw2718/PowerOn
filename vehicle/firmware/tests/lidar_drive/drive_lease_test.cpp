@@ -9,7 +9,7 @@ namespace {
 int stops = 0;
 }
 
-void motor::stop() { ++stops; }
+void motor::stop(const char *) { ++stops; }
 
 int main() {
   using namespace lidar_drive;

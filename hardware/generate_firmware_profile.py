@@ -3,12 +3,21 @@
 import argparse
 from pathlib import Path
 
-from . import PARAMETERS
+from . import PARAMETERS, encoder_scales
 
 
 HEADER = (Path(__file__).resolve().parents[1] /
           "vehicle/firmware/PowerOnNano/src/hardware/VehicleProfile.h")
 CONSTANTS = {
+    "dynamixel": (
+        ("bool", "kCalibrated", "dynamixel", "calibrated"),
+        ("uint8_t", "kId", "dynamixel", "id"),
+        ("uint32_t", "kBaud", "dynamixel", "baud"),
+        ("int", "kNeutral", "dynamixel", "neutral_tick"),
+        ("int", "kDirection", "dynamixel", "direction"),
+        ("float", "kLeftDeg", "dynamixel", "left_limit_deg"),
+        ("float", "kRightDeg", "dynamixel", "right_limit_deg"),
+    ),
     "steering": (
         ("float", "kWheelbaseM", "chassis", "wheelbase_m"),
         ("float", "kSteeringPivotTrackM", "chassis", "steering_pivot_track_m"),
@@ -36,13 +45,9 @@ CONSTANTS = {
         ("bool", "kSelected", "dual_rear", "selected"),
         ("int8_t", "kLeftMotorSign", "dual_rear", "left_motor_sign"),
         ("int8_t", "kRightMotorSign", "dual_rear", "right_motor_sign"),
-        ("int8_t", "kLeftEncoderSign", "dual_rear", "left_encoder_sign"),
-        ("int8_t", "kRightEncoderSign", "dual_rear", "right_encoder_sign"),
         ("float", "kRearTrackM", "dual_rear", "rear_track_m"),
-        ("float", "kLeftRolloutM", "dual_rear", "left_rollout_m"),
-        ("float", "kRightRolloutM", "dual_rear", "right_rollout_m"),
-        ("float", "kLeftCountsPerRev", "dual_rear", "left_counts_per_rev"),
-        ("float", "kRightCountsPerRev", "dual_rear", "right_counts_per_rev"),
+        ("float", "kLeftSignedMPerCount", "dual_rear", "left_signed_m_per_count"),
+        ("float", "kRightSignedMPerCount", "dual_rear", "right_signed_m_per_count"),
         ("float", "kBenchPwm", "dual_rear", "bench_pwm_pct"),
         ("float", "kMaxPwm", "dual_rear", "max_pwm_pct"),
         ("float", "kMaxWheelSpeed", "dual_rear", "max_wheel_speed_mps"),
@@ -68,13 +73,16 @@ CONSTANTS = {
 }
 
 
-def render_header():
+def render_header(parameters=PARAMETERS):
+    rear = parameters["dual_rear"]
+    left, right = encoder_scales(rear)
+    parameters = dict(parameters, dual_rear=dict(rear, left_signed_m_per_count=left, right_signed_m_per_count=right))
     lines = ["// Generated from hardware/control_profile.json. Do not edit.",
              "#pragma once", "", "#include <stdint.h>", "", "namespace vehicle_profile {", ""]
     for namespace, constants in CONSTANTS.items():
         lines.append(f"namespace {namespace} {{")
         for kind, symbol, section, name in constants:
-            value = PARAMETERS[section][name]
+            value = parameters[section][name]
             if kind == "bool":
                 literal = str(value).lower()
             elif kind == "float":

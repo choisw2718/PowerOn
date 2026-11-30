@@ -103,12 +103,12 @@ class SpeedController:
             return SpeedCommand(0.0, 0.0, "stop")
 
         delay = max(settings.delay_ms / 1000, scan_age)
-        limit = min(settings.max_speed, speed_cap,
-                    braking_limit(route.clear_m - 0.055, 0.0, settings.deceleration, delay))
+        space_limit = braking_limit(route.clear_m - 0.055, 0.0, settings.deceleration, delay)
+        limit = min(settings.max_speed, speed_cap, space_limit)
         measured_curve = 0.0
         if feedback is not None and feedback.speed_mps >= 0.08:
             measured_curve = abs(feedback.yaw_rate) / feedback.speed_mps
-        curve_limit = settings.max_speed
+        curve_limit = math.inf
         # Leave room for tyre/steering error during the measured transition.
         lateral = settings.lateral_accel * (0.85 if route.curvature_ahead else 1.0)
         if measured_curve:
@@ -125,10 +125,16 @@ class SpeedController:
         strong_turn = route.curvature * track.ideal_turn_radius >= 0.40
         if strong_turn and (not route.curvature_ahead or route.speed_scale < 1.0):
             curve_limit = min(curve_limit, math.sqrt(lateral * track.ideal_turn_radius))
+        # Allow for encoder resolution only at nominal cruise. A braking,
+        # curvature or actuator limit still applies at its exact value.
+        measured_speed_limit = min(settings.max_speed + settings.speed_error_mps,
+                                   speed_cap, space_limit, curve_limit)
+        curve_limit = min(settings.max_speed, curve_limit)
         # A small centring correction on a well-observed straight need not
         # carry a previous hairpin's speed restriction down the whole corridor.
         cruise_clear = (route.left_m is not None and route.right_m is not None
                         and route.speed_scale == 1 and route.turn_in_m is None
+                        and max(route.curvature, measured_curve) * track.wheelbase <= math.tan(math.radians(5))
                         and min(curve_limit, limit) >= settings.max_speed)
         if not cruise_clear and (route.turn_in_m is not None or max(route.curvature, measured_curve) >= 0.45):
             self.straight_scans = 0
@@ -142,7 +148,7 @@ class SpeedController:
                 self.corner_limit = None
         else:
             self.straight_scans = 0
-        measured_speed_limit = limit = min(limit, curve_limit)
+        limit = min(limit, curve_limit)
         if route.speed_scale < 1.0:
             self.wall_limit = route.speed_scale
             self.reliable_scans = 0
@@ -151,7 +157,14 @@ class SpeedController:
             if self.reliable_scans >= 2:
                 self.wall_limit = 1.0
         if self.wall_limit < 1.0:
-            limit = min(limit, settings.max_speed * self.wall_limit, 0.20)
+            cautious_speed = min(settings.max_speed * self.wall_limit, 0.20)
+            # Reach the one-wall speed before the front bumper leaves the
+            # freshly measured two-wall section, including one control interval.
+            supported = max(0.0, route.bilateral_length - track.front - track.margin)
+            if feedback is not None and settings.speed_error_mps < settings.max_speed and supported > 0:
+                cautious_speed = braking_limit(supported, cautious_speed, settings.deceleration,
+                                               delay + max(0.0, seconds))
+            limit = min(limit, cautious_speed)
         if self.corner_limit is not None:
             limit = min(limit, self.corner_limit)
         # Raise the target gradually. Lower it immediately so the vehicle can coast down.
@@ -191,11 +204,11 @@ class SpeedController:
                     return SpeedCommand(0.0, self.target, "coast")
             else:
                 self.slowing_from = None
-            response_time = min(0.35, settings.propulsion_delay_ms / 1000 + seconds / 2)
-            rise = max(0.0, min(1.5 * settings.acceleration, rise_rate)) * response_time
             gain = (route.pwm - settings.deadband_pwm) / settings.max_speed
             trim_limit = 0.18 * route.pwm
-            correction = 0.85 * gain * (error - rise)
+            # Feed-forward supplies the target. A modest proportional correction
+            # avoids chasing a delayed encoder sample on alternating rotations.
+            correction = 0.35 * gain * error
             output = pwm + correction + self.pwm_trim
             can_trim = (0 < output < route.pwm or (output >= route.pwm and error < 0)
                         or (output <= 0 and error > 0))

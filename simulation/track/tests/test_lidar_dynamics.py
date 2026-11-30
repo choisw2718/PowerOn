@@ -1,7 +1,7 @@
 from dataclasses import replace
 import math
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from lidar.autopilot.motion.feedback import ActuationMonitor, MotionFeedback, SteeringTransition, measure_motion
 from simulation.benchmark.stress_benchmark import compare_planners, run_case
@@ -61,6 +61,35 @@ class SpeedTest(unittest.TestCase):
         approaching_wall = replace(straight, clear_m=0.55)
         self.assertLess(old.update(approaching_wall, track, 2.0, scan_age=0.8).speed,
                         fresh.update(approaching_wall, track, 2.0, scan_age=0.1).speed)
+
+    def test_partial_wall_support_leaves_braking_distance_before_the_last_measured_section(self):
+        track, settings = TrackConfig(), SpeedConfig()
+        route = Decision(pwm=track.pwm, clear_m=1.5, speed_scale=0.4,
+                         bilateral_length=track.front + track.margin + 0.10)
+        feedback = MotionFeedback(settings.max_speed, 0)
+        dt, age = 0.16, 0.30
+        cautious = min(0.20, settings.max_speed * route.speed_scale)
+        controller = SpeedController(settings)
+        with_walls = controller.update(route, track, dt, scan_age=age, feedback=feedback)
+        self.assertAlmostEqual(with_walls.speed, braking_limit(0.10, cautious, settings.deceleration,
+                                                              max(age, settings.delay_ms / 1000) + dt))
+        no_walls = controller.update(replace(route, bilateral_length=0), track, dt, feedback=feedback)
+        self.assertAlmostEqual(no_walls.speed, cautious)
+        unknown = SpeedController(replace(settings, speed_error_mps=settings.max_speed))
+        self.assertAlmostEqual(unknown.update(route, track, dt, feedback=feedback).speed, cautious)
+
+    def test_cruise_encoder_tolerance_cannot_raise_a_braking_or_actuator_limit(self):
+        track, settings = TrackConfig(), SpeedConfig()
+        route = Decision(pwm=track.pwm, clear_m=1.5, speed_scale=0.4)
+        feedback = MotionFeedback(settings.max_speed + 0.01, 0)
+
+        def update(path, **kwargs):
+            return SpeedController(settings).update(path, track, 0.16, feedback=feedback, **kwargs)
+
+        self.assertGreater(update(route).pwm, 0)
+        self.assertEqual(update(route, speed_cap=settings.max_speed).pwm, 0)
+        room = settings.max_speed * settings.delay_ms / 1000 + settings.max_speed ** 2 / (2 * settings.deceleration)
+        self.assertEqual(update(replace(route, clear_m=0.055 + room)).pwm, 0)
 
     def test_curvature_preview_brakes_as_a_confirmed_curve_gets_closer(self):
         track = TrackConfig()
@@ -218,6 +247,17 @@ class RollingScanTest(unittest.TestCase):
 
 
 class TrackDrawingTest(unittest.TestCase):
+    def test_playback_deducts_step_time_and_runs_immediately_when_behind(self):
+        window = SimulatorWindow.__new__(SimulatorWindow)
+        window.sim = Mock(period_ms=160)
+        window.root, window.playback, window.draw = Mock(), Mock(), Mock()
+        for playback, delay in (("1×", 110), ("2×", 30), ("4×", 1), ("최대", 1)):
+            with self.subTest(playback=playback):
+                window.playback.get.return_value = playback
+                with patch("simulation.track.simulator.time.monotonic", side_effect=(1.0, 1.05)):
+                    window.tick()
+                window.root.after.assert_called_with(delay, window.tick)
+
     def test_finish_line_and_vehicle_align_with_the_map(self):
         window = SimulatorWindow.__new__(SimulatorWindow)
         window.sim = Simulation(SCENARIOS["loop"])
@@ -435,6 +475,17 @@ class DynamicsTest(unittest.TestCase):
 
 
 class StressSimulationTest(unittest.TestCase):
+    def test_four_wheel_recovers_and_exits_narrow_corner_after_mixed_faults(self):
+        sim = Simulation(SCENARIOS["loop-narrow"], sensor=SensorSettings(seed=7),
+                         feedback=True, planner="route", stress=STRESS_PROFILES["mixed"],
+                         coast_on_scan_gap=True, measure_clearance=True)
+        while sim.now_ms < 28_000 and sim.checkpoint_index < 2:
+            self.assertTrue(sim.step(), sim.stop_reason)
+        self.assertEqual(sim.checkpoint_index, 2)
+        self.assertFalse(sim.collision)
+        self.assertGreater(sim.recovered_scan_gaps, 0)
+        self.assertGreaterEqual(sim.minimum_clearance, sim.wall_threshold_m)
+
     def test_overdue_rotation_cuts_power_and_requires_two_fresh_plans_to_resume(self):
         stress = StressSettings(faults=(FaultWindow("scan-drop", 2000, 2001),))
         sensor = SensorSettings(period_ms=250, point_rate_hz=1500)

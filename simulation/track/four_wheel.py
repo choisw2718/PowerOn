@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass
 import math
 
-from hardware import PARAMETERS
+from hardware import PARAMETERS, straight_encoder_scales
 from lidar.autopilot.motion.feedback import MotionFeedback, approach
 from lidar.autopilot.motion.speed_control import speed_for_pwm
 from lidar.geometry.wheel_odometry import integrate_wheel_distances
@@ -52,7 +52,12 @@ class FourWheelPlant:
 
         self.track = measurement("rear_track_m")
         self.rollout = (measurement("left_rollout_m"), measurement("right_rollout_m"))
-        self.cpr = (measurement("left_counts_per_rev"), measurement("right_counts_per_rev"))
+        scales = straight_encoder_scales(rear)
+        if scales is None:
+            self.cpr = (measurement("left_counts_per_rev"), measurement("right_counts_per_rev"))
+        else:
+            # Retain the simulated tyre size while matching the observed distance per count.
+            self.cpr = tuple(rollout / abs(scale) for rollout, scale in zip(self.rollout, scales))
         self.tire_width = defaults["tire_width_m"]
         self.plate_width = chassis["plate_width_m"]
         self.plate_length = chassis["plate_length_m"]
@@ -182,12 +187,22 @@ class FourWheelPlant:
             ramp = min(dt, abs(target - current) / rate)
             next_speed = approach(current, target, rate * dt)
             travel = (current + next_speed) * ramp / 2 + next_speed * (dt - ramp)
-            # Driven-wheel rotation can exceed ground travel while torque is applied to a slick patch.
-            spin = 1 + (1 - grip) * min(1.0, demand / motion.acceleration) if accelerating else 1.0
+            # Only the part of a driven wheel's acceleration lost to limited
+            # traction produces slip. Its free-running speed is bounded by the
+            # current motor command, including when the PWM has just changed.
+            rim_speed, rim_travel = next_speed, travel
+            if accelerating and grip < 1 and ratio > 1:
+                previous_rim = max(current, self.wheel_speeds[idx])
+                free_rate = motion.acceleration * factors[idx] / env.load_scale
+                previous_rim = min(previous_rim, target)
+                rim_speed = min(target, previous_rim + free_rate * dt)
+                rim_ramp = (rim_speed - previous_rim) / free_rate
+                rim_travel = (previous_rim + rim_speed) * rim_ramp / 2 + rim_speed * (dt - rim_ramp)
+                rim_speed, rim_travel = max(next_speed, rim_speed), max(travel, rim_travel)
             circumference = self.rollout[idx] * (env.right_rollout_scale if idx else 1.0)
-            self.encoder_turns[idx] += travel * spin / circumference
+            self.encoder_turns[idx] += rim_travel / circumference
             ground.append(next_speed)
-            rims.append(next_speed * spin)
+            rims.append(rim_speed)
             distances.append(travel)
             ratios.append(ratio)
             grips.append(grip)

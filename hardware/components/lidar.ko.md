@@ -5,7 +5,7 @@
 - **장착 상태** · 차량 고정 미확인. Windows PC와 Raspberry Pi에서 USB 스캔을 읽은 기록이 있습니다.
 - **구성** · SLAMTEC 360° 2D 스캔 센서, CP210x USB 시리얼 어댑터. 프로젝트는 표준 스캔과 115200 bps를 사용합니다. [장치 사양](https://www.slamtec.com/en/lidar/a1) · [A1M8 데이터시트](https://bucket.download.slamtec.com/7fe7e3656e811ab1a645753af40809f05fa7ddcd/LD108_SLAMTEC_rplidar_datasheet_A1M8_v2.4_en.pdf)
 - **임시 장착값** · 정면 원시 각도 0°, 뒷차축 중심보다 66.62 mm 앞, 거리 오프셋 0 mm. 코드가 차체 좌표로 변환할 때 사용합니다.
-- **측정 필요** · 고정 후 라이다 중심 위치·높이·정면각, 차체가 가리는 범위, 기준 물체 거리 편차와 실제 스캔 주기.
+- **고정 후 확인** · 라이다 중심 기준 차량 외곽과 뒤 차축 위치, 정면 표적의 원시 각도를 확인합니다. 스캔 주기는 수신 기록에서 계산합니다. 거리 편차가 보이면 기준 물체로 거리 오프셋을 보정합니다.
 
 ## Raspberry Pi 4 Model B
 

@@ -5,6 +5,16 @@
 
 namespace vehicle_profile {
 
+namespace dynamixel {
+constexpr bool kCalibrated = false;
+constexpr uint8_t kId = 1;
+constexpr uint32_t kBaud = 1000000;
+constexpr int kNeutral = 2048;
+constexpr int kDirection = 1;
+constexpr float kLeftDeg = 0.0f;
+constexpr float kRightDeg = 0.0f;
+} // namespace dynamixel
+
 namespace steering {
 constexpr float kWheelbaseM = 0.13324f;
 constexpr float kSteeringPivotTrackM = 0.1212f;
@@ -34,13 +44,9 @@ namespace dual_rear {
 constexpr bool kSelected = true;
 constexpr int8_t kLeftMotorSign = 0;
 constexpr int8_t kRightMotorSign = 0;
-constexpr int8_t kLeftEncoderSign = 0;
-constexpr int8_t kRightEncoderSign = 0;
 constexpr float kRearTrackM = 0.0f;
-constexpr float kLeftRolloutM = 0.0f;
-constexpr float kRightRolloutM = 0.0f;
-constexpr float kLeftCountsPerRev = 0.0f;
-constexpr float kRightCountsPerRev = 0.0f;
+constexpr float kLeftSignedMPerCount = 0.0f;
+constexpr float kRightSignedMPerCount = 0.0f;
 constexpr float kBenchPwm = 0.0f;
 constexpr float kMaxPwm = 0.0f;
 constexpr float kMaxWheelSpeed = 0.0f;

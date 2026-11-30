@@ -10,8 +10,9 @@ from unittest.mock import patch
 
 from lidar.autopilot.motion.feedback import MotionFeedback
 
-from lidar.autopilot.runner import (DriveProgress, Rotation, drive_lease_ms, live_rotations,
-                                    prepare_scan, recorded_rotations, renew_drive, run, run_live)
+from lidar.autopilot.runner import (DriveProgress, NanoDrive, Rotation, drive_lease_ms, live_rotations,
+                                    parse_args, prepare_scan, recorded_rotations, renew_drive, run,
+                                    run_live, stop_and_capture)
 from lidar.autopilot.planning.continuity import BRIDGEABLE, RECOVERABLE, lease_floor_ms
 from lidar.geometry.scan_geometry import Beam, Pose, PoseLog, PoseUnavailable, project_sweep, sample_clock_times
 from simulation.track.simulator import (SCENARIOS, T_JUNCTION, Simulation, ray_hit,
@@ -19,7 +20,7 @@ from simulation.track.simulator import (SCENARIOS, T_JUNCTION, Simulation, ray_h
 from lidar.autopilot.motion.speed_control import SpeedConfig
 from lidar.autopilot.planning.wall_track import (ISOLATED_NEAR_RETURN, CorridorMemory, Decision, Path, TrackConfig,
                                       angled_wall_evidence, corner_exit_evidence, footprint_path, plan, wall_evidence)
-from lidar.acquisition.latest_scan import latest_scans
+from lidar.acquisition.latest_scan import OVERDUE_SCAN, latest_scans
 from lidar.acquisition.serial_scan import ScanDecoder, ScanInterrupted, UART_BYTE_S
 
 
@@ -31,6 +32,143 @@ DEAD_END = [(-3, -0.50), (0.47, -0.50), (0.47, 0.50), (-3, 0.50)]
 
 def ray_scan(polygon, x=0.0, y=0.0, yaw=0.0, forward=0):
     return virtual_scan(wall_segments((polygon,)), x, y, yaw, forward)
+
+
+class DualLidarTest(unittest.TestCase):
+    def test_measured_trials_supply_drive_settings(self):
+        argv = ["autopilot", "--drive", "--host", "nano", "--dual-speed", "--forward-angle", "0",
+                "--sensor-ahead", ".06", "--width", ".24", "--front", ".15", "--rear", ".14",
+                "--turn-diameters", ".5", ".6", "--corner-speed", ".18", "--max-speed", ".4",
+                "--acceleration", ".6", "--deceleration", ".4", "--delay-ms", "200", "--coast-distance", ".24"]
+        with patch("sys.argv", argv):
+            _, track, speed = parse_args()
+        self.assertAlmostEqual(track.min_turn_radius, .3)
+        self.assertAlmostEqual(track.stop_distance, .32)
+        self.assertAlmostEqual(speed.lateral_accel, .18**2 / .3)
+        self.assertEqual(speed.deadband_pwm, 0)
+        with patch("sys.argv", argv[:-1] + [".1"]):
+            self.assertAlmostEqual(parse_args()[1].stop_distance, .28)
+        slower = argv.copy()
+        slower[slower.index("--corner-speed") + 1] = ".08"
+        with patch("sys.argv", slower):
+            self.assertAlmostEqual(parse_args()[2].lateral_accel, .08**2 / .3)
+        for invalid in (argv + ["--stop-distance", ".3"], argv[:-1] + ["nan"], argv[0:4] + argv[5:]):
+            with patch("sys.argv", invalid), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse_args()
+
+    def test_provisional_args_enable_a_capped_plan_without_measured_settings(self):
+        with patch("sys.argv", ["lidar.autopilot", "--drive", "--host", "nano",
+                                "--provisional", "--max-speed", "0.35"]):
+            args, track, speed = parse_args()
+        self.assertTrue(args.provisional)
+        self.assertEqual(speed.max_speed, 0.15)
+        self.assertEqual(speed.speed_error_mps, 0.15)
+        self.assertEqual(track.width, 0.28)
+
+    def test_nano_reads_capability_and_speed_limit_before_selecting_steering(self):
+        class Socket:
+            def settimeout(self, _):
+                pass
+
+            def recv(self, _):
+                return b"OK STEERING servo\n"
+
+        for state in ("ready=1 lidar_speed=1 lidar_telemetry=1", "ready=1 lidar_speed=1",
+                      "ready=0 lidar_speed=1", "ready=1"):
+            with self.subTest(state=state):
+                commands = []
+                controller = SimpleNamespace(
+                    initial_data=f"STATUS mode=dual_rear max_mps=0.123 {state}\n".encode(),
+                    socket=Socket(), send=commands.append, close_safely=lambda: commands.append("closed"))
+                with patch("lidar.autopilot.runner.WifiController", return_value=controller):
+                    if state.startswith("ready=1 lidar_speed=1"):
+                        nano = NanoDrive("nano", 5000)
+                        self.assertEqual(nano.dual_speed_limit, 0.123)
+                        self.assertEqual(nano.lidar_telemetry, "lidar_telemetry=1" in state)
+                        self.assertEqual(commands, ["STATUS", "STEERING servo"])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "locked|LIDAR SPEED support"):
+                            NanoDrive("nano", 5000)
+                        self.assertEqual(commands, ["STATUS", "closed"])
+
+    def test_nominal_corridor_sends_speed_after_fresh_scans_and_zero_on_gap(self):
+        with patch("sys.argv", ["lidar.autopilot", "--drive", "--host", "nano", "--provisional"]):
+            _, track, speed = parse_args()
+        now = 100.0
+        commands = []
+        nano = SimpleNamespace(dual_speed_limit=0.071,
+                               request=lambda command, reply: commands.append((command, reply)))
+        samples = list(ray_scan(STRAIGHT))
+
+        def frames():
+            nonlocal now
+            for index in range(3):
+                if index < 2:
+                    self.assertEqual(commands, [])
+                now += 0.166
+                yield Rotation(now - 0.166, now, samples)
+            now += 0.2
+            yield OVERDUE_SCAN
+
+        with (patch("lidar.autopilot.runner.time.monotonic", side_effect=lambda: now),
+              contextlib.redirect_stdout(io.StringIO())):
+            run(frames(), track, nano, speed_config=speed, provisional=True)
+        self.assertEqual(commands[0], ("LIDAR START", "OK LIDAR START"))
+        command, ack = commands[1]
+        self.assertEqual(ack, "OK LIDAR SPEED LEASE")
+        self.assertEqual(command.split()[:3], ["LIDAR", "SPEED", "0.071"])
+        self.assertGreater(int(command.split()[-1]), 300)
+        self.assertEqual(commands[-1][0].split()[:3], ["LIDAR", "SPEED", "0.000"])
+
+    def test_coast_target_is_zero_even_with_a_positive_planned_speed(self):
+        commands = []
+        nano = SimpleNamespace(dual_speed_limit=0.20,
+                               request=lambda command, reply: commands.append((command, reply)))
+        renew_drive(nano, 0, -12, 220, None, target_speed=0.08)
+        self.assertEqual(commands, [("LIDAR SPEED 0.000 -12.00 220", "OK LIDAR SPEED LEASE")])
+
+    def test_recorded_drive_uses_one_command_with_an_inline_sample(self):
+        commands = []
+        nano = SimpleNamespace(dual_speed_limit=0.20, lidar_telemetry=True,
+                               request=lambda command, ack, **kw: commands.append((command, ack, kw)))
+        with patch("lidar.autopilot.runner.drive_data.recording", return_value=True):
+            renew_drive(nano, 15, 12, 400, None, target_speed=0.12)
+            nano.lidar_telemetry = False
+            renew_drive(nano, 15, 12, 400, None, target_speed=0.12)
+        self.assertEqual(commands, [
+            ("LIDAR SPEED 0.120 12.00 400 T", "OK LIDAR SPEED LEASE sample_us=", {"prefix": True}),
+            ("LIDAR SPEED 0.120 12.00 400", "OK LIDAR SPEED LEASE", {}),
+        ])
+
+    def test_stop_precedes_bounded_post_stop_capture(self):
+        commands = []
+        now = 100.0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        nano = SimpleNamespace(lidar_telemetry=True,
+                               request=lambda command, _ack, **_kw: commands.append(command))
+        progress = DriveProgress(lease_ends_at=100.4)
+        with (patch("lidar.autopilot.runner.time.monotonic", side_effect=lambda: now),
+              patch("lidar.autopilot.runner.time.sleep", side_effect=advance),
+              patch("lidar.autopilot.runner.drive_data.recording", return_value=True)):
+            stop_and_capture(nano, progress, "run complete")
+        self.assertEqual(commands[0], "LIDAR STOP")
+        self.assertTrue(all(command == "TELEMETRY" for command in commands[1:]))
+        self.assertGreaterEqual(len(commands), 15)
+        self.assertAlmostEqual(now, 101.5)
+        self.assertEqual(progress.lease_ends_at, 100.0)
+
+    def test_unconfirmed_stop_preserves_lease_bound(self):
+        def request(command, _):
+            self.assertEqual(command, "LIDAR STOP")
+            raise ScanInterrupted("no stop ACK")
+
+        progress = DriveProgress(lease_ends_at=100.4)
+        stop_and_capture(SimpleNamespace(lidar_telemetry=True, request=request), progress, "USB disconnected")
+        self.assertEqual(progress.lease_ends_at, 100.4)
 
 
 class WallTrackTest(unittest.TestCase):
@@ -229,7 +367,7 @@ class LiveCommandTest(unittest.TestCase):
         attempt = 0
 
         class Nano:
-            def __init__(self, _host, _port):
+            def __init__(self, _host, _port, _steering):
                 actions.append("nano connected")
 
             def request(self, command, _expected):
@@ -252,7 +390,7 @@ class LiveCommandTest(unittest.TestCase):
             if attempt == 1:
                 raise ScanInterrupted("USB unplugged")
 
-        args = SimpleNamespace(ssh=None, port="COM19", drive=True, host="nano",
+        args = SimpleNamespace(ssh=None, port="COM19", drive=True, host="nano", steering="servo",
                                nano_port=5000, seconds=0)
         with patch("lidar.autopilot.runner.NanoDrive", Nano), \
              patch("lidar.autopilot.runner.LidarPort.resolve", return_value="COM19"), \
@@ -262,9 +400,9 @@ class LiveCommandTest(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(run_live(args, TrackConfig(), SpeedConfig()), 0)
         self.assertEqual(actions, ["nano connected", "scan 1", "frame 1:1", "frame 1:2", "frame 1:3",
-                                   "START", "DRIVE", "wait", "nano closed", "wait", "scan 2", "wait",
+                                   "START", "DRIVE", "STOP", "nano closed", "wait", "wait", "scan 2", "wait",
                                    "scan 3", "frame 3:1", "nano connected", "frame 3:2", "frame 3:3",
-                                   "frame 3:4", "START", "DRIVE", "nano closed"])
+                                   "frame 3:4", "START", "DRIVE", "STOP", "nano closed"])
         self.assertIn("Waiting for motor coast", output.getvalue())
 
     def test_disconnect_before_first_drive_never_arms_during_recovery(self):
@@ -287,7 +425,7 @@ class LiveCommandTest(unittest.TestCase):
             now = time.monotonic()
             yield Rotation(now - 0.16, now, samples)
 
-        args = SimpleNamespace(ssh=None, port="COM19", drive=True, host="nano",
+        args = SimpleNamespace(ssh=None, port="COM19", drive=True, host="nano", steering="servo",
                                nano_port=5000, seconds=0)
         with patch("lidar.autopilot.runner.NanoDrive", Nano), \
              patch("lidar.autopilot.runner.LidarPort.resolve", return_value="COM19"), \
@@ -409,7 +547,7 @@ class LiveCommandTest(unittest.TestCase):
             if attempts == 1:
                 raise ScanInterrupted("USB unplugged")
 
-        args = SimpleNamespace(ssh=None, port="COM19", drive=True, host="nano",
+        args = SimpleNamespace(ssh=None, port="COM19", drive=True, host="nano", steering="servo",
                                nano_port=5000, seconds=0)
         with patch("lidar.autopilot.runner.NanoDrive", Nano), \
              patch("lidar.autopilot.runner.LidarPort.resolve", return_value="COM19"), \
@@ -419,7 +557,7 @@ class LiveCommandTest(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "Stopped after lidar recovery"):
                 run_live(args, TrackConfig(), SpeedConfig())
-        self.assertEqual(commands, ["connect", "START", "DRIVE", "close"])
+        self.assertEqual(commands, ["connect", "START", "DRIVE", "STOP", "close"])
 
     def test_unsafe_frame_ends_the_session_and_stale_frame_sends_no_drive(self):
         class Nano:

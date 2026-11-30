@@ -113,6 +113,12 @@ void service(Print *statusOutput) {
     if (result.state == wall_follow::State::Fault) motor::stop();
     else {
       steering::apply(autonomousSteering.angle());
+      if (!steering::ready()) {
+        motor::stop();
+        cancel();
+        if (statusOutput) statusOutput->println(F("ERR STEERING communication fault"));
+        return;
+      }
       // Only the commanded trajectory is checked, not actual servo position.
       const bool steeringReady = !turning ||
           fabsf(autonomousSteering.angle() - result.steerDeg) <= 0.05f;
