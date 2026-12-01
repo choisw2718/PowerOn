@@ -8,6 +8,7 @@
 | --- | --- |
 | 전원·기구·핀 설계 | [하드웨어 구조와 검증 순서](architecture.ko.md) |
 | 조향과 GPIO 상세 | [앞빔 조립, 40핀 헤더 방향, ADS1115·IR 배선](steering-gpio.ko.md) |
+| 후륜 드라이버 핀 상세 | [RoboClaw 보드 윗면과 모터·엔코더 핀 연결](rear-driver-pinout.svg) · [고해상도 PNG](../../output/PowerOn-RoboClaw-2x7A-pinout.ko.png) |
 | 배선용 그림 | [시스템](system.svg) · [후륜/엔코더](rear-wiring.svg) · [다이나믹셀/IR](steering-ir.svg) |
 | 인쇄용 조립 안내 | [PDF](../../output/pdf/PowerOn-Pi-assembly.ko.pdf) · [편집용 HTML](assembly.ko.html) |
 | 설치 파일 | [TOML 예제](../../vehicle/pi/vehicle.example.toml) · [systemd unit](../../vehicle/pi/poweron-pi.service) |

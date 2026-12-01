@@ -26,6 +26,8 @@ RoboClaw 2x7A는 새 후륜 드라이버의 설계 기준이다. 기존 L298N은
 
 [앞빔 조향과 40핀 GPIO 배선 상세](steering-gpio.ko.md)에서 커넥터 방향, 조향 보정, ADC 전원 투입 순서를 확인한다.
 
+[RoboClaw 2x7A 핀 배선도](rear-driver-pinout.svg)는 IMC404 보드 윗면의 나사 단자 순서와 엔코더 헤더의 방향을 표시한다. 주 전원 그림의 D1과 R1은 제조사 배터리용 회로를 따른다. 실제 모터와 엔코더의 정격 및 커넥터 핀을 대조한다. [Basicmicro 2x7A 보드 사진](https://resources.basicmicro.com/roboclaw-basics/)
+
 | 출발 포트 | 연결 종단 | 용도 |
 | --- | --- | --- |
 | Pi USB-A | ROBOTIS U2D2 USB → U2D2 **3핀 TTL** → 3핀 TTL 전원 허브 → XM430-W210-T | Protocol 2.0 위치 읽기·조향. XM430 쪽 핀은 1 GND / 2 VDD / 3 DATA |
