@@ -23,7 +23,7 @@ class SteeringDevice(Protocol):
 
 
 class RoboClaw:
-    """Basicmicro USB CDC Packet Serial, with checksummed reads and write ACKs."""
+    """Basicmicro Packet Serial over USB CDC or TTL UART."""
 
     WATCHDOG_TENTHS = 5
 
@@ -31,7 +31,7 @@ class RoboClaw:
         if serial_port is None:
             import serial
 
-            serial_port = serial.Serial(config.port, 115200, timeout=0.045,
+            serial_port = serial.Serial(config.port, config.baud, timeout=0.045,
                                         write_timeout=0.045, exclusive=True)
         self.serial = serial_port
         self.address = config.address

@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from vehicle.pi.config import RearConfig, SteeringConfig
 from vehicle.pi.devices import Dynamixel, RoboClaw
@@ -26,6 +27,14 @@ class SerialFixture:
 
 
 class RoboClawTest(unittest.TestCase):
+    def test_configuration_selects_uart_baud_and_preserves_usb_default(self):
+        for settings in (RearConfig("/dev/ttyACM0"), RearConfig("/dev/serial0", baud=38_400)):
+            with self.subTest(port=settings.port), patch("serial.Serial") as serial_port:
+                RoboClaw(settings)
+                serial_port.assert_called_once_with(settings.port, settings.baud, timeout=0.045,
+                                                    write_timeout=0.045, exclusive=True)
+        self.assertEqual(RearConfig().baud, 115_200)
+
     def test_wire_format_and_signed_speed(self):
         link = SerialFixture([("800f", "057bc1"), ("8063", "00032f60"), ("805b", "00205765"),
                               ("8022000000009817", "ff"), ("804e", "fffffffe000000036d86"),

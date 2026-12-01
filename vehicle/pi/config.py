@@ -18,10 +18,13 @@ class RearConfig:
     left_m_per_count: float = 0.0
     right_m_per_count: float = 0.0
     max_wheel_mps: float = 0.0
+    baud: int = 115_200
 
     def __post_init__(self):
         if not isinstance(self.port, str) or type(self.address) is not int or not 128 <= self.address <= 135:
             raise ValueError("invalid rear port or RoboClaw address")
+        if type(self.baud) is not int or self.baud <= 0:
+            raise ValueError("rear baud must be a positive integer")
         check_number("left_m_per_count", self.left_m_per_count, -0.02, 0.02)
         check_number("right_m_per_count", self.right_m_per_count, -0.02, 0.02)
         check_number("max_wheel_mps", self.max_wheel_mps, 0, 2)

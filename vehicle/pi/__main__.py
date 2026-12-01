@@ -52,7 +52,7 @@ def main():
         parser.error(str(error))
     backend = "mock" if args.mock else "hardware"
     if args.hardware and not all((config.rear.port, config.steering.port)):
-        parser.error("configure the distinct rear and steering USB paths first")
+        parser.error("configure the distinct rear and steering serial device paths first")
     if not args.mock:
         paths = [Path(port).resolve() for port in (config.rear.port, config.steering.port, config.lidar.port) if port]
         if len(set(paths)) != len(paths):

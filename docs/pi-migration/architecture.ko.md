@@ -4,7 +4,7 @@
 | --- | --- |
 | 차량 제어기 | Raspberry Pi 4 Model B 한 대. 수동·자율 판단, 속도 제한, 장치 상태, 기록을 Pi에서 처리 |
 | 조향 | 기존 HS-311 두 개를 제거하는 구성. 중앙 ROBOTIS XM430-W210-T 1개가 앞빔을 회전 |
-| 후륜 | 좌우 브러시 DC 모터와 A/B 엔코더는 유지. 후륜 구동·카운트·속도 폐루프는 USB로 연결한 RoboClaw 2x7A에 맡김 |
+| 후륜 | 좌우 브러시 DC 모터와 A/B 엔코더는 유지. 후륜 구동·카운트·속도 폐루프는 RoboClaw 2x7A에 맡김. 기본 통신은 USB, 대체 통신은 TTL UART |
 | 거리 센서 | RPLIDAR A1M8-R5는 기존 USB 어댑터 사용. 장착 예정 SHARP IR 3개는 선택형 ADS1115로 읽음 |
 | 로컬 PC | SSH 터널 너머의 Pi 제어 API에 접속. 센서와 모터의 장치 파일은 Pi가 소유 |
 | 물리 검증 | 기존 Pi 라이다 USB 수신 기록 있음. 새 배선, 드라이버, 앞빔, 양쪽 후륜 조립과 주행은 현장 검증 대기 |
@@ -32,6 +32,7 @@ RoboClaw 2x7A는 새 후륜 드라이버의 설계 기준이다. 기존 L298N은
 | --- | --- | --- |
 | Pi USB-A | ROBOTIS U2D2 USB → U2D2 **3핀 TTL** → 3핀 TTL 전원 허브 → XM430-W210-T | Protocol 2.0 위치 읽기·조향. XM430 쪽 핀은 1 GND / 2 VDD / 3 DATA |
 | Pi USB-A | RoboClaw USB CDC | Packet Serial. 설계 주소 0x80, 타임아웃 0.5초. 제품 리비전별 USB 만료 동작 실측 필요 |
+| Pi 4B 물리 8·10·9번 | RoboClaw S1 신호·S2 신호·S1 GND | USB 사용이 어려울 때 선택하는 [TTL Packet Serial 연결](rear-uart.ko.md). 실제 저장 baud 사용 |
 | RoboClaw M1A/M1B | 왼쪽 후륜 모터 두 단자 | 모터 극성은 좌우 각각 확인 |
 | RoboClaw M2A/M2B | 오른쪽 후륜 모터 두 단자 | 모터 극성은 좌우 각각 확인 |
 | RoboClaw EN1 A/B / EN2 A/B | 각각 왼쪽 / 오른쪽 엔코더 A/B | 엔코더 Vcc 전압과 A/B 출력 방식·전압을 확인 후 연결. 신호 기준 GND 공통. 커넥터 선색 미확인 |

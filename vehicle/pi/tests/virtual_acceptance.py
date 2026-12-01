@@ -94,6 +94,7 @@ ir_enabled = true
 
 [rear]
 port = "{devices.ports["rear"]}"
+baud = 38400
 left_m_per_count = 0.0005
 right_m_per_count = -0.0005
 max_wheel_mps = 0.25
