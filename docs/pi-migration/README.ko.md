@@ -58,6 +58,28 @@ sudo journalctl -u poweron-pi.service -n 30
 
 ## 로컬 PC에서 연결하고 측정
 
+### Alpine 부팅 USB를 쓰는 Pi에 다른 컴퓨터 등록
+
+새 컴퓨터에서 SSH 키를 만들고 공개키 파일(`poweron_pi_ed25519.pub`)만 이 Mac으로 옮깁니다. 이미 사용할 Ed25519 키가 있으면 그 공개키를 그대로 쓸 수 있습니다.
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/poweron_pi_ed25519
+```
+
+Pi가 켜져 있을 때 이 Mac에서 저장소 루트의 등록 스크립트를 실행합니다. 기존 키를 유지하며 새 키를 실행 중인 Pi와 부팅 USB 양쪽에 저장합니다. 등록한 키에는 Pi의 `root` 로그인 권한이 생깁니다.
+
+```sh
+sh docs/pi-migration/add-alpine-ssh-key.sh /path/to/new-computer.pub
+```
+
+새 컴퓨터를 `poweron` Wi-Fi에 연결한 후 접속합니다. 첫 접속에 표시되는 ED25519 호스트 키 지문을 이 Mac에서 `ssh-keygen -lf ~/.ssh/poweron_pi_known_hosts`로 확인한 값과 대조합니다.
+
+```sh
+ssh -i ~/.ssh/poweron_pi_ed25519 -o IdentitiesOnly=yes root@poweron-pi.local
+```
+
+### SSH 터널로 차량 제어
+
 별도 셸에서 기존 Pi 계정으로 SSH 터널을 엽니다.
 
 ```sh

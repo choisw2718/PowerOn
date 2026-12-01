@@ -31,6 +31,17 @@ RPLIDAR A1M8-R5가 Raspberry Pi에 연결되어 있으면 Windows에서 `lidar-r
 
 저장소 루트에서 `python -m lidar.radar --ssh user@192.168.50.61` 또는 `python -m lidar.radar --port COM19`로도 실행할 수 있습니다.
 
+### macOS OpenSSH 키로 실행
+
+`ssh poweron-pi`로 접속할 수 있는 Mac에서 저장소 루트 기준으로 실행합니다. Mac의 OpenSSH 별칭과 호스트 키 검증을 사용하고, Pi에 설치한 가상환경의 Python으로 시리얼 수집기를 실행합니다.
+
+```sh
+python3 -m lidar.radar --ssh-config poweron-pi --port /dev/ttyUSB0 \
+  --remote-python /opt/poweron-releases/87f3baf/.venv/bin/python
+```
+
+Mac에는 Tkinter와 pyserial이 필요합니다. Pi 배포 경로가 바뀌면 `--remote-python`도 바꿉니다.
+
 ### 작업 종료
 
 1. 레이더에서 **정지**를 누릅니다.

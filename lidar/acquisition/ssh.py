@@ -1,11 +1,63 @@
 from contextlib import suppress
+import os
 from pathlib import Path
+import select
 import shlex
 import socket
+import subprocess
 import threading
 import time
 
 from .serial_scan import ScanInterrupted
+
+
+def openssh_scan_chunks(target, port, python, stop):
+    """Read through an OpenSSH host alias, using its configured keys and host verification."""
+    source = Path(__file__).with_name('serial_scan.py').read_text(encoding='utf-8')
+    remote = shlex.join([python, '-u', '-c', source, port])
+    command = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
+               '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2', '--', target, remote]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as child:
+        streams = [child.stdout, child.stderr]
+        errors = b''
+        next_heartbeat = 0
+        try:
+            while streams and not stop.is_set():
+                now = time.monotonic()
+                if now >= next_heartbeat:
+                    with suppress(BrokenPipeError):
+                        os.write(child.stdin.fileno(), b'.')
+                    next_heartbeat = now + 2
+                ready, _, _ = select.select(streams, [], [], 0.15)
+                if not ready:
+                    yield b''
+                for stream in ready:
+                    chunk = os.read(stream.fileno(), 4096)
+                    if not chunk:
+                        streams.remove(stream)
+                    elif stream is child.stdout:
+                        yield chunk
+                    else:
+                        errors = (errors + chunk)[-2048:]
+            if not stop.is_set():
+                code = child.wait(timeout=2)
+                detail = errors.decode(errors='replace').strip().splitlines()
+                message = detail[-1] if detail else 'Pi 스캔 연결이 끊겼습니다.'
+                if code not in (0, 75, 255) or any(x in errors for x in (
+                    b'Host key verification failed', b'REMOTE HOST IDENTIFICATION HAS CHANGED',
+                    b'Permission denied',
+                )):
+                    raise RuntimeError(message)
+                raise ScanInterrupted(message)
+        finally:
+            child.stdin.close()
+            child.stdin = None
+            try:
+                child.communicate(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
 
 
 def ssh_scan_chunks(target, port, password, stop):

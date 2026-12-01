@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing
 import math
+import os
 import queue
 import threading
 import time
@@ -13,10 +14,10 @@ from serial.tools import list_ports
 from lidar.acquisition.serial_scan import (CP210X_USB_ID, DEFAULT_PI_PORT, LidarPort,
                                            ScanDecoder, ScanInterrupted, reconnecting_scans,
                                            scan_chunks)
-from lidar.acquisition.ssh import ssh_scan_chunks
+from lidar.acquisition.ssh import openssh_scan_chunks, ssh_scan_chunks
 
 
-def read_scan(port, stop, messages, ssh=None, password=None):
+def read_scan(port, stop, messages, ssh=None, password=None, remote_python=None):
     usb = LidarPort(port)
 
     def post(kind, data):
@@ -32,7 +33,8 @@ def read_scan(port, stop, messages, ssh=None, password=None):
 
     def receive():
         if ssh:
-            source = ssh_scan_chunks(ssh, port, password, stop)
+            source = (openssh_scan_chunks(ssh, port, remote_python, stop) if remote_python
+                      else ssh_scan_chunks(ssh, port, password, stop))
             label = ssh
         else:
             label = usb.resolve()
@@ -76,7 +78,7 @@ def read_scan(port, stop, messages, ssh=None, password=None):
 
 
 class Radar:
-    def __init__(self, root, usb_port, ssh=None, pi_port=DEFAULT_PI_PORT):
+    def __init__(self, root, usb_port, ssh=None, pi_port=DEFAULT_PI_PORT, remote_python=None):
         self.root = root
         self.worker = None
         self.stop_event = threading.Event()
@@ -87,6 +89,7 @@ class Radar:
         self.last_angle = 0
         self.last_data = 0
         self.closing = False
+        self.remote_python = remote_python
         root.title('RPLIDAR A1 · 실시간 레이더')
         root.geometry('760x760')
         root.minsize(600, 600)
@@ -155,16 +158,21 @@ class Radar:
         target = password = None
         if is_ssh:
             target = self.ssh_target.get().strip()
-            username, _, host = target.partition('@')
-            if not username or not host or '@' in host or any(c.isspace() for c in target):
-                self.status.set('SSH 주소를 사용자@호스트 형식으로 입력하세요.')
-                return
-            password = simpledialog.askstring('Pi SSH 로그인',
-                                              f'{target}\nPi 계정 비밀번호',
-                                              show='*', parent=self.root)
-            if password is None:
-                self.status.set('연결 취소 · 시작 버튼으로 다시 연결')
-                return
+            if self.remote_python:
+                if not target or target.startswith('-') or any(c.isspace() for c in target):
+                    self.status.set('OpenSSH 호스트 별칭을 입력하세요.')
+                    return
+            else:
+                username, _, host = target.partition('@')
+                if not username or not host or '@' in host or any(c.isspace() for c in target):
+                    self.status.set('SSH 주소를 사용자@호스트 형식으로 입력하세요.')
+                    return
+                password = simpledialog.askstring('Pi SSH 로그인',
+                                                  f'{target}\nPi 계정 비밀번호',
+                                                  show='*', parent=self.root)
+                if password is None:
+                    self.status.set('연결 취소 · 시작 버튼으로 다시 연결')
+                    return
         self.messages = queue.Queue(maxsize=128)
         self.stop_event = threading.Event()
         self.points.clear()
@@ -177,7 +185,8 @@ class Radar:
         self.ssh_entry.configure(state='disabled')
         self.stop_button.configure(state='normal')
         self.worker = threading.Thread(target=read_scan,
-                                       args=(port, self.stop_event, self.messages, target, password),
+                                       args=(port, self.stop_event, self.messages, target, password,
+                                             self.remote_python),
                                        daemon=True)
         self.worker.start()
 
@@ -271,16 +280,24 @@ class Radar:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', help='USB serial port, e.g. COM19 or /dev/ttyUSB0')
-    parser.add_argument('--ssh', help='Read the lidar from a Pi over SSH, e.g. user@andrea.local')
+    connection = parser.add_mutually_exclusive_group()
+    connection.add_argument('--ssh', help='Read the lidar from a Pi over SSH, e.g. user@andrea.local')
+    connection.add_argument('--ssh-config', help='Use a configured OpenSSH host alias on macOS or Linux')
+    parser.add_argument('--remote-python', help='Python executable on the Pi, for --ssh-config')
     parser.add_argument('--fallback-ssh', help='Use this SSH address when no PC USB sensor is detected')
     parser.add_argument('--duration', type=float, help='Close after this many seconds (verification)')
     args = parser.parse_args()
     ports = [p.device for p in list_ports.comports() if (p.vid, p.pid) == CP210X_USB_ID]
     usb_port = ports[0] if len(ports) == 1 else ''
-    ssh = args.ssh or (args.fallback_ssh if not ports and not args.port else None)
+    if args.remote_python and not args.ssh_config:
+        parser.error('--remote-python requires --ssh-config')
+    if args.ssh_config and os.name != 'posix':
+        parser.error('--ssh-config requires macOS or Linux')
+    ssh = args.ssh_config or args.ssh or (args.fallback_ssh if not ports and not args.port else None)
     root = tk.Tk()
     if ssh:
-        app = Radar(root, usb_port, ssh=ssh, pi_port=args.port or DEFAULT_PI_PORT)
+        app = Radar(root, usb_port, ssh=ssh, pi_port=args.port or DEFAULT_PI_PORT,
+                    remote_python=(args.remote_python or 'python3') if args.ssh_config else None)
     else:
         app = Radar(root, args.port or usb_port)
     if args.duration is not None:
