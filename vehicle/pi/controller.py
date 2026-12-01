@@ -171,7 +171,8 @@ class VehicleController:
             except (OSError, RuntimeError) as error:
                 self.fault = self.fault or f"steering release unconfirmed: {error}"
             self.event("pi_stop", reason=reason, output_cut_confirmed=ack_at is not None,
-                       ack_monotonic_s=ack_at, fault=self.fault, sample=self.sample)
+                       ack_monotonic_s=ack_at, fault=self.fault, sample=self.sample,
+                       output_evidence="GPIO command acknowledgement; measure physical output")
 
     def stop(self, reason="operator stop", *, owner=None):
         with self.lock:
@@ -268,6 +269,8 @@ class VehicleController:
                 "max_center_mps": self.config.max_center_mps,
                 "steer_limits_deg": (self.config.steering.limits_deg
                                      if self.config.steering.center_tick is not None else None),
+                "rear_gpio_duty": getattr(self.rear, "duty", None),
+                "output_verification": "software command acknowledgement",
                 "sample": self.sample, "wheel_mps": self.wheel_mps, "output_qpps": self.output,
                 "pose": (self.pose.x, self.pose.y, self.pose.yaw),
             }

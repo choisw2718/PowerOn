@@ -7,7 +7,8 @@ from vehicle.pi.probe import lidar_info, probe_devices
 
 class ProbeTest(unittest.TestCase):
     def test_empty_config_cannot_claim_that_actuators_are_connected(self):
-        result = probe_devices(VehicleConfig())
+        with patch("vehicle.pi.probe.L298N", side_effect=OSError("pigpio unavailable")):
+            result = probe_devices(VehicleConfig())
         self.assertFalse(result["communications_ok"])
         self.assertEqual({name: check["status"] for name, check in result["checks"].items()},
                          {"rear": "error", "steering": "error", "lidar": "skipped", "ir": "skipped"})

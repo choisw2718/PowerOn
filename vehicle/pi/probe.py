@@ -3,7 +3,8 @@
 from contextlib import closing
 import struct
 
-from .devices import Dynamixel, RoboClaw
+from .devices import Dynamixel
+from .l298n import L298N
 from .ir import Ads1115
 
 
@@ -41,7 +42,7 @@ def probe_devices(config):
 
     checks = {}
     for name, configured, required, query in (
-        ("rear", config.rear.port, True, lambda: actuator(RoboClaw, config.rear)),
+        ("rear", True, True, lambda: actuator(L298N, config.rear)),
         ("steering", config.steering.port, True, lambda: actuator(Dynamixel, config.steering)),
         ("lidar", config.lidar.port, False, lambda: lidar_info(config.lidar.port)),
         ("ir", config.ir_enabled, False, ir_volts),

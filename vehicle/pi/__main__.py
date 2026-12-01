@@ -15,7 +15,8 @@ from vehicle import drive_data
 from .autonomy import Autonomy
 from .config import load
 from .controller import VehicleController
-from .devices import Dynamixel, RoboClaw
+from .devices import Dynamixel
+from .l298n import L298N
 from .ir import Ads1115, IrMonitor
 from .mock import MockRear, MockSteering, demo_config
 from .probe import probe_devices
@@ -51,12 +52,12 @@ def main():
     except (OSError, ValueError, TypeError) as error:
         parser.error(str(error))
     backend = "mock" if args.mock else "hardware"
-    if args.hardware and not all((config.rear.port, config.steering.port)):
-        parser.error("configure the distinct rear and steering serial device paths first")
+    if args.hardware and not config.steering.port:
+        parser.error("configure the steering serial device path first")
     if not args.mock:
-        paths = [Path(port).resolve() for port in (config.rear.port, config.steering.port, config.lidar.port) if port]
+        paths = [Path(port).resolve() for port in (config.steering.port, config.lidar.port) if port]
         if len(set(paths)) != len(paths):
-            parser.error("rear, steering and LiDAR paths must resolve to separate devices")
+            parser.error("steering and LiDAR paths must resolve to separate devices")
     if args.probe:
         report = probe_devices(config)
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -67,7 +68,7 @@ def main():
     with ExitStack() as cleanup:
         if args.data_dir is not None:
             cleanup.enter_context(drive_data.session(args, "pi-runtime", dict(asdict(config), backend=backend)))
-        rear = MockRear() if args.mock else RoboClaw(config.rear)
+        rear = MockRear() if args.mock else L298N(config.rear)
         cleanup.callback(rear.close)
         rear.stop()
         steering = MockSteering(config.steering.center_tick) if args.mock else Dynamixel(config.steering)

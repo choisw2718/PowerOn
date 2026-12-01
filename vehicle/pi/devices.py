@@ -1,8 +1,6 @@
-"""Pi-side USB adapters for the two actuator buses."""
+"""Actuator interfaces and the Pi-side USB DYNAMIXEL adapter."""
 
-from binascii import crc_hqx
 from contextlib import suppress
-import struct
 from typing import Protocol
 
 
@@ -20,81 +18,6 @@ class SteeringDevice(Protocol):
     def move(self, tick: int) -> None: ...
     def release(self) -> None: ...
     def close(self) -> None: ...
-
-
-class RoboClaw:
-    """Basicmicro Packet Serial over USB CDC or TTL UART."""
-
-    WATCHDOG_TENTHS = 5
-
-    def __init__(self, config, serial_port=None):
-        if serial_port is None:
-            import serial
-
-            serial_port = serial.Serial(config.port, config.baud, timeout=0.045,
-                                        write_timeout=0.045, exclusive=True)
-        self.serial = serial_port
-        self.address = config.address
-
-    def _send(self, packet):
-        if self.serial.write(packet) != len(packet):
-            raise OSError("incomplete RoboClaw write")
-
-    def _read(self, command, size):
-        header = bytes((self.address, command))
-        self._send(header)
-        reply = self.serial.read(size + 2)
-        if len(reply) != size + 2 or crc_hqx(header + reply, 0) != 0:
-            raise OSError(f"RoboClaw command {command}: incomplete reply or invalid CRC")
-        return reply[:-2]
-
-    def _write(self, command, data):
-        packet = bytes((self.address, command)) + data
-        self._send(packet + struct.pack(">H", crc_hqx(packet, 0)))
-        if self.serial.read(1) != b"\xff":
-            raise OSError(f"RoboClaw command {command}: no acknowledgement")
-
-    def timeout_tenths(self):
-        return self._read(15, 1)[0]
-
-    def ready(self):
-        self.verify_configuration()
-        self.stop()
-        self.counts()
-
-    def verify_configuration(self):
-        timeout = self.timeout_tenths()
-        if timeout != self.WATCHDOG_TENTHS:
-            raise OSError("set and verify the RoboClaw communication timeout at 0.5 s")
-        settings, = struct.unpack(">H", self._read(99, 2))
-        if settings & 0x0003 != 0x0003:
-            raise OSError("RoboClaw must be in Packet Serial mode")
-        modes = self._read(91, 2)
-        if any(mode & 1 for mode in modes):
-            raise OSError("RoboClaw needs quadrature encoder mode on both channels")
-        return {"serial_timeout_ms": 100 * timeout, "packet_serial": True, "encoder_modes": list(modes)}
-
-    def probe(self):
-        if any(struct.unpack(">hh", self._read(48, 4))):
-            raise OSError("RoboClaw reports active output; isolate the drive before probing")
-        result = self.verify_configuration()
-        voltage, = struct.unpack(">H", self._read(24, 2))
-        return dict(result, bus_v=voltage / 10, counts=self.counts(), output_pwm=(0, 0))
-
-    def counts(self):
-        return struct.unpack(">II", self._read(78, 8))
-
-    def speed(self, left, right):
-        self._write(37, struct.pack(">ii", left, right))
-
-    def stop(self):
-        # Exit velocity control with explicit zero duty on both channels.
-        # Re-align input after a possibly timed-out packet.
-        self.serial.reset_input_buffer()
-        self._write(34, struct.pack(">hh", 0, 0))
-
-    def close(self):
-        self.serial.close()
 
 
 class Dynamixel:

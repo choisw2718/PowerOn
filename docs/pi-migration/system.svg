@@ -9,11 +9,11 @@
   <rect x="45" y="122" width="275" height="116" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/><text x="67" y="155" class="heading">로컬 컴퓨터</text><text x="67" y="184" class="body">SSH 로컬 포워드</text><text x="67" y="209" class="body">상태 · 수동 · 정지 · 자율 요청</text>
   <rect x="420" y="104" width="295" height="132" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/><text x="442" y="137" class="heading">Raspberry Pi 4 Model B</text><text x="442" y="166" class="body">차량 제어 서비스</text><text x="442" y="191" class="body">명령 만료 · LiDAR 계획 · 기록</text>
   <rect x="830" y="84" width="224" height="94" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/><text x="852" y="117" class="heading">U2D2 · 조향</text><text x="852" y="146" class="body">XM430-W210-T</text>
-  <rect x="830" y="232" width="224" height="108" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/><text x="852" y="265" class="heading">RoboClaw · 후륜</text><text x="852" y="294" class="body">M1/M2 + EN1/EN2</text><text x="852" y="319" class="body">좌우 모터와 엔코더</text>
+  <rect x="830" y="232" width="224" height="108" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/><text x="852" y="265" class="heading">L298N · 후륜</text><text x="852" y="294" class="body">GPIO PWM / 방향</text><text x="852" y="319" class="body">좌우 모터와 엔코더</text>
   <rect x="830" y="395" width="224" height="94" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/><text x="852" y="428" class="heading">CP210x · LiDAR</text><text x="852" y="457" class="body">RPLIDAR A1M8-R5</text>
   <rect x="420" y="420" width="293" height="93" rx="12" fill="white" stroke="#b35c19" stroke-width="2"/><text x="442" y="453" class="heading">Pi 전용 전원</text><text x="442" y="482" class="body">USB-C 5 V / 3 A 이상</text>
   <text x="334" y="166" fill="#526575" class="small">SSH</text>
-  <text x="729" y="173" fill="#526575" class="small">USB</text>
+  <text x="729" y="173" fill="#526575" class="small">USB / GPIO</text>
   <text x="45" y="554" fill="#526575" class="small">파란색 = 통신     주황색 = 전원. 조향·후륜 전원은 별도 배선도를 확인.</text>
   <text x="45" y="582" fill="#526575" class="small">Pi GPIO로 5 V 엔코더 또는 모터 전원을 공급하지 않음.</text>
 </svg>

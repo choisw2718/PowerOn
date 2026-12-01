@@ -7,7 +7,7 @@ from .config import RearConfig, SteeringConfig, VehicleConfig
 
 def demo_config():
     return VehicleConfig(
-        rear=RearConfig("mock-rear", 128, 0.0005, -0.0005, 0.25),
+        rear=RearConfig(left_m_per_count=0.0005, right_m_per_count=-0.0005, max_wheel_mps=0.25, left_ff=3, right_ff=3),
         steering=SteeringConfig("mock-steering", center_tick=2000, left_tick=2227, right_tick=1773),
         wheelbase_m=0.14, rear_track_m=0.15, commissioned=True,
     )

@@ -1,6 +1,5 @@
 """Protocol stand-ins connected to the Pi service through pseudo-terminals."""
 
-from binascii import crc_hqx
 from contextlib import ExitStack
 from math import isfinite
 import os
@@ -49,12 +48,6 @@ class VirtualDevices:
         self.errors = []
         self.resources = ExitStack()
         self.workers = []
-        self.rear_output = (0, 0)
-        self.positions = (0.0, 0.0)
-        self.last_rear = time.monotonic()
-        self.rear_packets = []
-        self.rear_writes = []
-        self.rear_counts_missing = False
         self.steering_writes = []
         self.steering_missing = False
         self.registers = {11: 3, 48: 4095, 52: 0, 64: 0, 68: 2, 70: 0, 98: 0, 116: 2000, 132: 2000}
@@ -64,7 +57,7 @@ class VirtualDevices:
 
     def __enter__(self):
         try:
-            self.ports = {name: self.open_terminal(getattr(self, name)) for name in ("rear", "steering", "lidar")}
+            self.ports = {name: self.open_terminal(getattr(self, name)) for name in ("steering", "lidar")}
         except BaseException:
             self.__exit__()
             raise
@@ -92,36 +85,6 @@ class VirtualDevices:
         self.workers.append(worker)
         worker.start()
         return os.ttyname(slave)
-
-    def rear(self, fd):
-        fixed = {15: b"\x05", 24: struct.pack(">H", 123), 48: bytes(4),
-                 91: bytes(2), 99: b"\x00\x03"}
-        while not self.finish.is_set():
-            if not select.select([fd], [], [], 0.05)[0]:
-                continue
-            header = read_exact(fd, 2)
-            address, command = header
-            if address != 128:
-                raise ValueError("incorrect RoboClaw address")
-            now = time.monotonic()
-            self.positions = tuple(value + rate * (now - self.last_rear)
-                                   for value, rate in zip(self.positions, self.rear_output))
-            self.last_rear = now
-            self.rear_packets.append(command)
-            if command in (34, 37):
-                layout = ">hh" if command == 34 else ">ii"
-                frame = read_exact(fd, struct.calcsize(layout) + 2)
-                if crc_hqx(header + frame, 0) != 0:
-                    raise ValueError("incorrect RoboClaw CRC")
-                self.rear_output = struct.unpack(layout, frame[:-2])
-                self.rear_writes.append((command, self.rear_output))
-                os.write(fd, b"\xff")
-                continue
-            if command == 78 and self.rear_counts_missing:
-                continue
-            data = (struct.pack(">II", *(round(value) % 2**32 for value in self.positions))
-                    if command == 78 else fixed[command])
-            os.write(fd, data + struct.pack(">H", crc_hqx(header + data, 0)))
 
     def steering(self, fd):
         while not self.finish.is_set():

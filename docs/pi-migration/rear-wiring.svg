@@ -1,34 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="690" viewBox="0 0 1100 690" role="img" aria-labelledby="title">
-  <title id="title">02  후륜 드라이버와 A/B 엔코더</title>
-  <style>text{font-family:'Apple SD Gothic Neo','Noto Sans CJK KR',Arial,sans-serif;fill:#172c3a}.title{font-size:33px;font-weight:700}.heading{font-size:22px;font-weight:700}.body{font-size:18px}.small{font-size:16px}</style>
-  <rect width="1100" height="690" rx="20" fill="#f4f8fb"/>
-  <text x="44" y="61" class="title">02  후륜 드라이버와 A/B 엔코더</text>
-  <g fill="none" stroke="#2466a5" stroke-width="3">
-    <path d="M311 149H396 M704 146H796 M704 208H796 M704 332H796 M704 394H796"/>
-  </g>
-  <g fill="none" stroke="#b35c19" stroke-width="3">
-    <path d="M309 419H396 M309 453H396"/>
-  </g>
-  <rect x="50" y="104" width="261" height="93" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/>
-  <text x="72" y="136" class="heading">Raspberry Pi</text><text x="72" y="165" class="body">USB-A → USB CDC</text>
-  <rect x="396" y="90" width="308" height="394" rx="12" fill="white" stroke="#526575" stroke-width="2"/>
-  <text x="418" y="121" class="heading">RoboClaw 2x7A</text>
-  <text x="418" y="154" class="body">USB</text><text x="680" y="152" text-anchor="end" class="body">M1A / M1B</text>
-  <text x="680" y="214" text-anchor="end" class="body">EN1 A/B · Vcc/GND</text>
-  <text x="680" y="338" text-anchor="end" class="body">M2A / M2B</text>
-  <text x="680" y="400" text-anchor="end" class="body">EN2 A/B · Vcc/GND</text>
-  <text x="418" y="425" class="body">B+</text><text x="418" y="459" class="body">B−</text>
-  <rect x="796" y="99" width="258" height="129" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/>
-  <text x="816" y="128" class="heading">왼쪽 후륜</text>
-  <text x="816" y="157" class="body">모터 2선</text><text x="816" y="213" class="body">엔코더 4선</text>
-  <rect x="796" y="284" width="258" height="130" rx="12" fill="white" stroke="#2466a5" stroke-width="2"/>
-  <text x="816" y="313" class="heading">오른쪽 후륜</text>
-  <text x="816" y="343" class="body">모터 2선</text><text x="816" y="399" class="body">엔코더 4선</text>
-  <rect x="50" y="354" width="259" height="130" rx="12" fill="white" stroke="#b35c19" stroke-width="2"/>
-  <text x="72" y="388" class="heading">구동 전원</text>
-  <text x="72" y="425" class="body">양극 → 퓨즈 · 차단</text><text x="72" y="459" class="body">음극</text>
-  <text x="50" y="540" fill="#526575" class="small">후륜 커넥터의 Vcc·GND·A·B는 라벨/실측으로 확인. 선색·전원 전압은 장착품 기준.</text>
-  <text x="50" y="572" fill="#526575" class="small">구동 전원은 회생 대응이 필요함. 음극만 끊는 방식은 사용하지 않음.</text>
-  <text x="50" y="604" fill="#526575" class="small">B+ 차단 스위치와 USB 단절 시 정지 동작은 실제 드라이버에서 확인.</text>
-  <text x="50" y="636" fill="#526575" class="small">RoboClaw 2x7A 제조사 도면과 보드 실크를 대조한 뒤 연결.</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1170" viewBox="0 0 1500 1170"><style>text{font-family:Apple SD Gothic Neo,Noto Sans CJK KR,sans-serif;fill:#163248;font-size:23px}.title{font-size:42px;font-weight:bold}.small{font-size:20px}</style><rect width="1500" height="1170" fill="#f4f8fb"/><text x="45" y="65" class="title">PowerOn · L298N 후륜 GPIO 핀 배선</text><text x="45" y="109">Pi 4B → PWM·방향 → L298N → 후륜 · 엔코더 → 3.3 V 회로 → Pi</text>
+<rect x="35" y="145" width="1430" height="56" rx="5" fill="#dfebf5"/><text x="50" y="181">L298N / 신호</text><text x="410" y="181">연결 종단</text><text x="900" y="181" class="small">배선 확인</text>
+<rect x="35" y="204" width="1430" height="56" rx="5" fill="white"/><text x="50" y="240">ENA</text><text x="410" y="240">BCM12 / 물리32</text><text x="900" y="240" class="small">왼쪽 PWM · 점퍼 제거 + 10 kΩ → GND</text>
+<rect x="35" y="263" width="1430" height="56" rx="5" fill="white"/><text x="50" y="299">IN1</text><text x="410" y="299">BCM5 / 물리29</text><text x="900" y="299" class="small">왼쪽 방향 1</text>
+<rect x="35" y="322" width="1430" height="56" rx="5" fill="white"/><text x="50" y="358">IN2</text><text x="410" y="358">BCM6 / 물리31</text><text x="900" y="358" class="small">왼쪽 방향 2</text>
+<rect x="35" y="381" width="1430" height="56" rx="5" fill="white"/><text x="50" y="417">ENB</text><text x="410" y="417">BCM13 / 물리33</text><text x="900" y="417" class="small">오른쪽 PWM · 점퍼 제거 + 10 kΩ → GND</text>
+<rect x="35" y="440" width="1430" height="56" rx="5" fill="white"/><text x="50" y="476">IN3</text><text x="410" y="476">BCM20 / 물리38</text><text x="900" y="476" class="small">오른쪽 방향 1</text>
+<rect x="35" y="499" width="1430" height="56" rx="5" fill="white"/><text x="50" y="535">IN4</text><text x="410" y="535">BCM21 / 물리40</text><text x="900" y="535" class="small">오른쪽 방향 2</text>
+<rect x="35" y="558" width="1430" height="56" rx="5" fill="white"/><text x="50" y="594">OUT1 / OUT2</text><text x="410" y="594">왼쪽 모터 2선</text><text x="900" y="594" class="small">모터선과 엔코더선을 구분</text>
+<rect x="35" y="617" width="1430" height="56" rx="5" fill="white"/><text x="50" y="653">OUT3 / OUT4</text><text x="410" y="653">오른쪽 모터 2선</text><text x="900" y="653" class="small">모터 전압·전류는 실물 확인</text>
+<rect x="35" y="676" width="1430" height="56" rx="5" fill="white"/><text x="50" y="712">엔코더 왼쪽 A / B</text><text x="410" y="712">BCM17 / 27 · 물리11 / 13</text><text x="900" y="712" class="small">Pi 입력은 3.3 V · 레벨 변환 회로 적용</text>
+<rect x="35" y="735" width="1430" height="56" rx="5" fill="white"/><text x="50" y="771">엔코더 오른쪽 A / B</text><text x="410" y="771">BCM22 / 23 · 물리15 / 16</text><text x="900" y="771" class="small">Pi 입력은 3.3 V · 레벨 변환 회로 적용</text>
+<rect x="35" y="794" width="1430" height="56" rx="5" fill="white"/><text x="50" y="830">GND</text><text x="410" y="830">Pi 물리6 + 엔코더 GND</text><text x="900" y="830" class="small">전원 −와 공통, 모터 전류는 전원으로 직접 귀환</text>
+<rect x="35" y="853" width="1430" height="56" rx="5" fill="white"/><text x="50" y="889">Vs / 모터 전원</text><text x="410" y="889">구동 전원 + → 퓨즈·차단</text><text x="900" y="889" class="small">실제 모터·모듈 정격에 맞는 전원</text>
+<rect x="35" y="912" width="1430" height="56" rx="5" fill="white"/><text x="50" y="948">로직 5 V</text><text x="410" y="948">별도 안정화 5 V</text><text x="900" y="948" class="small">5V-EN 제거 구성 · 모듈 사양 대조</text>
+<text x="45" y="1015">Pi USB-C 전원 · 다이나믹셀은 U2D2 + 별도 12 V · IR은 I²C 물리1·3·5·6</text><text x="45" y="1060" class="small">SIGKILL·OS 정지·pigpiod 장애는 외부 차단 필요. 풀다운은 GPIO가 떠 있을 때 기본 OFF 용도.</text><text x="45" y="1100" class="small">그림은 신호 연결표입니다. 모듈 단자 위치와 점퍼는 실물 실크·회로도에서 확인합니다.</text><text x="45" y="1135" class="small">ST L298 데이터시트 · https://www.st.com/resource/en/datasheet/l298.pdf</text></svg>

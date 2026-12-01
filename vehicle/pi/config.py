@@ -13,18 +13,31 @@ def check_number(name, value, minimum, maximum):
 
 @dataclass(frozen=True)
 class RearConfig:
-    port: str = ""
-    address: int = 128
     left_m_per_count: float = 0.0
     right_m_per_count: float = 0.0
     max_wheel_mps: float = 0.0
-    baud: int = 115_200
+    # All pin numbers use BCM numbering.
+    left_pins: tuple = (12, 5, 6, 17, 27)
+    right_pins: tuple = (13, 20, 21, 22, 23)
+    left_motor_sign: int = 1
+    right_motor_sign: int = 1
+    left_ff: float = 0.0
+    right_ff: float = 0.0
+    kp: float = 0.0
+    ki: float = 0.0
+    max_duty: float = 0.25
 
     def __post_init__(self):
-        if not isinstance(self.port, str) or type(self.address) is not int or not 128 <= self.address <= 135:
-            raise ValueError("invalid rear port or RoboClaw address")
-        if type(self.baud) is not int or self.baud <= 0:
-            raise ValueError("rear baud must be a positive integer")
+        pins = (*self.left_pins, *self.right_pins)
+        if len(self.left_pins) != 5 or len(self.right_pins) != 5:
+            raise ValueError("each wheel needs EN, IN1, IN2, encoder A, encoder B")
+        if any(type(pin) is not int or pin not in range(4, 28) for pin in pins) or len(set(pins)) != 10:
+            raise ValueError("rear BCM pins must be unique and within 4..27")
+        if self.left_motor_sign not in (-1, 1) or self.right_motor_sign not in (-1, 1):
+            raise ValueError("motor signs must be -1 or 1")
+        for name in ("left_ff", "right_ff", "kp", "ki"):
+            check_number(name, getattr(self, name), 0, 100)
+        check_number("max_duty", self.max_duty, 0.01, 1)
         check_number("left_m_per_count", self.left_m_per_count, -0.02, 0.02)
         check_number("right_m_per_count", self.right_m_per_count, -0.02, 0.02)
         check_number("max_wheel_mps", self.max_wheel_mps, 0, 2)
@@ -168,7 +181,8 @@ class VehicleConfig:
         if type(self.commissioned) is not bool or type(self.ir_enabled) is not bool:
             raise ValueError("commissioned and ir_enabled must be booleans")
         if self.commissioned:
-            if not all((self.rear.port, self.steering.port, self.wheelbase_m, self.rear_track_m, *self.rear.scales,
+            if not all((self.rear.left_ff, self.rear.right_ff, self.steering.port,
+                        self.wheelbase_m, self.rear_track_m, *self.rear.scales,
                         self.rear.max_wheel_mps)) or self.steering.center_tick is None:
                 raise ValueError("commissioning requires measured steering, wheels, and explicit ports")
             if self.max_center_mps > self.rear.max_wheel_mps:
@@ -176,9 +190,9 @@ class VehicleConfig:
             angle = math.radians(max(self.steering.limits_deg))
             if self.rear_track_m * math.tan(angle) >= 2 * self.wheelbase_m:
                 raise ValueError("measured steering travel exceeds the rear-wheel geometry model")
-        ports = [port for port in (self.rear.port, self.steering.port, self.lidar.port) if port]
+        ports = [port for port in (self.steering.port, self.lidar.port) if port]
         if len(ports) != len(set(ports)):
-            raise ValueError("steering, rear drive and LiDAR need distinct serial devices")
+            raise ValueError("steering and LiDAR need distinct serial devices")
 
 
 def load(path):

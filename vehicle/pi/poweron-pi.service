@@ -1,6 +1,7 @@
 [Unit]
 Description=PowerOn Raspberry Pi vehicle controller
-After=network.target
+After=network.target pigpiod.service
+Requires=pigpiod.service
 
 [Service]
 Type=simple

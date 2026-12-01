@@ -6,14 +6,20 @@ max_center_mps = 0.15
 ir_enabled = false
 
 [rear]
-# USB CDC: /dev/serial/by-id/...; Pi 4B GPIO UART: /dev/serial0.
-port = ""
-address = 128
-# USB CDC keeps the default. For TTL UART, use the speed saved on the controller.
-baud = 115200
+# BCM: EN, IN1, IN2, encoder A, encoder B. Remove ENA/ENB jumpers.
+left_pins = [12, 5, 6, 17, 27]
+right_pins = [13, 20, 21, 22, 23]
 left_m_per_count = 0.0
 right_m_per_count = 0.0
 max_wheel_mps = 0.0
+left_motor_sign = 1
+right_motor_sign = 1
+# Measured duty per m/s, then PI gains in duty per m/s and duty per metre.
+left_ff = 0.0
+right_ff = 0.0
+kp = 0.0
+ki = 0.0
+max_duty = 0.25
 
 [steering]
 port = ""
