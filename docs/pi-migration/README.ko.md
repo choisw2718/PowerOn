@@ -7,6 +7,7 @@
 | 자료 | 파일 |
 | --- | --- |
 | 전원·기구·핀 설계 | [하드웨어 구조와 검증 순서](architecture.ko.md) |
+| 조향과 GPIO 상세 | [앞빔 조립, 40핀 헤더 방향, ADS1115·IR 배선](steering-gpio.ko.md) |
 | 배선용 그림 | [시스템](system.svg) · [후륜/엔코더](rear-wiring.svg) · [다이나믹셀/IR](steering-ir.svg) |
 | 인쇄용 조립 안내 | [PDF](../../output/pdf/PowerOn-Pi-assembly.ko.pdf) · [편집용 HTML](assembly.ko.html) |
 | 설치 파일 | [TOML 예제](../../vehicle/pi/vehicle.example.toml) · [systemd unit](../../vehicle/pi/poweron-pi.service) |

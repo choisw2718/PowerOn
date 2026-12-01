@@ -24,6 +24,8 @@ RoboClaw 2x7A는 새 후륜 드라이버의 설계 기준이다. 기존 L298N은
 
 ## 2. 포트와 종단
 
+[앞빔 조향과 40핀 GPIO 배선 상세](steering-gpio.ko.md)에서 커넥터 방향, 조향 보정, ADC 전원 투입 순서를 확인한다.
+
 | 출발 포트 | 연결 종단 | 용도 |
 | --- | --- | --- |
 | Pi USB-A | ROBOTIS U2D2 USB → U2D2 **3핀 TTL** → 3핀 TTL 전원 허브 → XM430-W210-T | Protocol 2.0 위치 읽기·조향. XM430 쪽 핀은 1 GND / 2 VDD / 3 DATA |
