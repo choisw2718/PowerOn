@@ -1,5 +1,7 @@
 # PowerOn
 
+이 브랜치는 2026-12-07에 개발을 종료한 PowerOn 프로젝트의 백업입니다. Pi 전환 코드, 배선 자료, 가상·실물 시험 기록을 보관합니다. MDD10A는 왼쪽 모터가 움직이는 것까지 확인했으며, 엔코더 신호와 실차 주행은 검증 전입니다. [개발 및 실물 시험 기록](docs/development-log.ko.md) · [L298N 후륜 배선 이미지](output/PowerOn-L298N-motor-photo.ko.png)
+
 이 브랜치의 차량 제어는 Raspberry Pi 4B에서 실행합니다. 중앙 다이나믹셀 앞빔으로 조향하고 좌우 후륜은 **L298N A/B 채널**을 Pi GPIO로 구동하고, 엔코더 A/B를 Pi에서 읽어 PI 속도 제어를 합니다. 로컬 PC는 별도 프로그램으로 접속합니다. [Pi 프로젝트 안내와 배선도](docs/pi-migration/README.ko.md) · [L298N 핀 배선·보정](docs/pi-migration/rear-l298n.ko.md)
 
 현재 Pi 전환은 소프트웨어·가상 GPIO 검증 단계입니다. 보정 전 실물 구동은 잠기며, 새 배선의 전류·발열·정지거리는 현장 확인이 필요합니다.
